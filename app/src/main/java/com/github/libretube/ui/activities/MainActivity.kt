@@ -849,6 +849,29 @@ class MainActivity : AbstractPlayerHostActivity() {
                 alpha = 0f; translationY = 16f
                 animate().alpha(1f).translationY(0f).setStartDelay(320L).setDuration(360L).setInterpolator(decel).start()
             }
+
+            // PrimeTube: developer monogram avatar - spring pop with the
+            // aurora gradient circle, breathing optical ring and ambient glow
+            val devAvatar = splash.findViewById<android.view.View>(R.id.primeSplashDevAvatar)
+            val devRing = splash.findViewById<android.view.View>(R.id.primeSplashDevRing)
+            val devGlow = splash.findViewById<android.view.View>(R.id.primeSplashDevGlow)
+            val devInitials = splash.findViewById<android.view.View>(R.id.primeSplashDevInitials)
+            devInitials?.apply {
+                alpha = 0f
+                animate().alpha(1f).setStartDelay(430L).setDuration(320L).setInterpolator(decel).start()
+            }
+            devAvatar?.apply {
+                alpha = 0f; scaleX = 0.68f; scaleY = 0.68f
+                animate().alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(380L).setDuration(460L).setInterpolator(spring).start()
+            }
+            devRing?.apply {
+                alpha = 0f; scaleX = 0.85f; scaleY = 0.85f
+                animate().alpha(0.95f).scaleX(1.05f).scaleY(1.05f).setStartDelay(430L).setDuration(650L).setInterpolator(decel).start()
+            }
+            devGlow?.apply {
+                alpha = 0f; scaleX = 0.8f; scaleY = 0.8f
+                animate().alpha(1f).scaleX(1.1f).scaleY(1.1f).setStartDelay(460L).setDuration(800L).setInterpolator(decel).start()
+            }
         }
 
         splash.setOnClickListener { dismissSplash() }

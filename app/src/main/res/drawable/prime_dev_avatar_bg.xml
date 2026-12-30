@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- PrimeTube: developer monogram avatar - circular crimson->sapphire aurora
+     gradient matching the Obsidian-Aurora splash palette -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    <gradient
+        android:angle="315"
+        android:startColor="#FF5E7E"
+        android:centerColor="#C34A9E"
+        android:endColor="#3D6DF0"
+        android:type="linear" />
+    <stroke
+        android:width="1dp"
+        android:color="#4DFFFFFF" />
+</shape>

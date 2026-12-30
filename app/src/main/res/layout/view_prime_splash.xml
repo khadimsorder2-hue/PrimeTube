@@ -105,15 +105,58 @@
         </FrameLayout>
     </LinearLayout>
 
-    <!-- Signature developer credit footer with subtle hairline -->
+    <!-- Signature developer credit footer with monogram avatar + hairline -->
     <LinearLayout
         android:id="@+id/primeSplashFooter"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|center_horizontal"
-        android:layout_marginBottom="40dp"
+        android:layout_marginBottom="32dp"
+        android:clipChildren="false"
         android:gravity="center_horizontal"
         android:orientation="vertical">
+
+        <!-- PrimeTube: developer monogram avatar (gradient aurora circle,
+             breathing optical ring, ambient glow) -->
+        <FrameLayout
+            android:layout_width="76dp"
+            android:layout_height="76dp"
+            android:layout_marginBottom="10dp"
+            android:clipChildren="false">
+
+            <View
+                android:id="@+id/primeSplashDevGlow"
+                android:layout_width="76dp"
+                android:layout_height="76dp"
+                android:layout_gravity="center"
+                android:background="@drawable/prime_dev_avatar_glow" />
+
+            <View
+                android:id="@+id/primeSplashDevAvatar"
+                android:layout_width="56dp"
+                android:layout_height="56dp"
+                android:layout_gravity="center"
+                android:background="@drawable/prime_dev_avatar_bg" />
+
+            <View
+                android:id="@+id/primeSplashDevRing"
+                android:layout_width="64dp"
+                android:layout_height="64dp"
+                android:layout_gravity="center"
+                android:background="@drawable/bg_splash_logo_ring" />
+
+            <TextView
+                android:id="@+id/primeSplashDevInitials"
+                android:layout_width="56dp"
+                android:layout_height="56dp"
+                android:layout_gravity="center"
+                android:gravity="center"
+                android:letterSpacing="0.12"
+                android:text="MK"
+                android:textColor="#FFFFFF"
+                android:textSize="19sp"
+                android:textStyle="bold" />
+        </FrameLayout>
 
         <View
             android:layout_width="36dp"
