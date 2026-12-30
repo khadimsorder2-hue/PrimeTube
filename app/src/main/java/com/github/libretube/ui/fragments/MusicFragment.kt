@@ -32,9 +32,11 @@ import androidx.navigation.fragment.findNavController
 import com.github.libretube.helpers.PrimeMusicLibrary
 import com.google.android.material.chip.Chip
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * PrimeTube: SimpMusic-inspired YouTube Music section.
@@ -177,8 +179,12 @@ class MusicFragment : Fragment(R.layout.fragment_music) {
 
         binding.musicClearRecentBtn.setOnClickListener {
             context?.let { ctx ->
-                PrimeMusicLibrary.clearRecent(ctx)
-                refreshRecentShelf()
+                // PrimeTube: file I/O off the main thread on the fragment scope,
+                // then refresh
+                lifecycleScope.launch {
+                    withContext(Dispatchers.IO) { PrimeMusicLibrary.clearRecent(ctx) }
+                    refreshRecentShelf()
+                }
             }
         }
 
@@ -391,8 +397,13 @@ class MusicFragment : Fragment(R.layout.fragment_music) {
         val ctx = context ?: return
         val selected = list.getOrNull(startIndex) ?: fallbackItem
         val videoId = selected.url?.toID() ?: return
-        PrimeMusicLibrary.recordPlayed(ctx, selected)
-        refreshRecentShelf()
+        // PrimeTube: record the play off the main thread on the fragment scope
+        // (not the view scope - the write must survive leaving the fragment),
+        // then refresh the shelf
+        lifecycleScope.launch {
+            withContext(Dispatchers.IO) { PrimeMusicLibrary.recordPlayed(ctx, selected) }
+            refreshRecentShelf()
+        }
 
         val orderedQueue = if (list.isNotEmpty() && startIndex in list.indices) {
             list.subList(startIndex, list.size) + list.subList(0, startIndex)
@@ -427,26 +438,43 @@ class MusicFragment : Fragment(R.layout.fragment_music) {
 
     private fun refreshRecentShelf() {
         val ctx = context ?: return
-        val b = _binding ?: return
-        currentRecent = PrimeMusicLibrary.getRecent(ctx)
-        val cards = currentRecent.mapNotNull { stream ->
-            val id = stream.url ?: return@mapNotNull null
-            MusicCardItem(
-                id = id,
-                title = stream.title.orEmpty(),
-                subtitle = stream.uploaderName.orEmpty(),
-                thumbnail = stream.thumbnail,
-                badge = MusicCardAdapter.formatDuration(stream.duration)
-            )
+        // PrimeTube: the view may already be torn down - viewLifecycleOwner
+        // itself throws in that case, so check the binding first
+        if (_binding == null) return
+        // the library file is read off the main thread - a long liked/recent
+        // list would otherwise block every shelf refresh (ANR risk)
+        viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
+            val recent = PrimeMusicLibrary.getRecent(ctx)
+            val cards = recent.mapNotNull { stream ->
+                val id = stream.url ?: return@mapNotNull null
+                MusicCardItem(
+                    id = id,
+                    title = stream.title.orEmpty(),
+                    subtitle = stream.uploaderName.orEmpty(),
+                    thumbnail = stream.thumbnail,
+                    badge = MusicCardAdapter.formatDuration(stream.duration)
+                )
+            }
+            withContext(Dispatchers.Main) {
+                val b2 = _binding ?: return@withContext
+                currentRecent = recent
+                recentAdapter.submitList(cards)
+                b2.musicRecentHeader.isVisible = cards.isNotEmpty()
+                b2.musicRecentRV.isVisible = cards.isNotEmpty()
+            }
         }
-        recentAdapter.submitList(cards)
-        b.musicRecentHeader.isVisible = cards.isNotEmpty()
-        b.musicRecentRV.isVisible = cards.isNotEmpty()
     }
 
     private fun showLikedSongsDialog() {
         val ctx = context ?: return
-        val liked = PrimeMusicLibrary.getLiked(ctx)
+        // PrimeTube: liked-songs file read off the main thread
+        viewLifecycleOwner.lifecycleScope.launch {
+            val liked = withContext(Dispatchers.IO) { PrimeMusicLibrary.getLiked(ctx) }
+            openLikedSongsDialog(ctx, liked)
+        }
+    }
+
+    private fun openLikedSongsDialog(ctx: android.content.Context, liked: List<StreamItem>) {
         if (liked.isEmpty()) {
             Toast.makeText(ctx, R.string.prime_music_liked_empty, Toast.LENGTH_SHORT).show()
             return

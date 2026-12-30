@@ -349,10 +349,14 @@ object PlayerHelper {
         )
 
     val seekIncrement: Long
-        get() = PreferenceHelper.getString(
-            PreferenceKeys.SEEK_INCREMENT,
-            "10.0"
-        ).toFloat()
+        get() = (
+            PreferenceHelper.getString(
+                PreferenceKeys.SEEK_INCREMENT,
+                "10.0"
+            ).toFloatOrNull()
+                // PrimeTube: never crash on a corrupt preference - fall back to 10s
+                ?: 10f
+            )
             .roundToInt()
             .toLong() * 1000
 
@@ -360,7 +364,10 @@ object PlayerHelper {
         get() = PreferenceHelper.getString(
             PreferenceKeys.PLAYBACK_SPEED,
             "1"
-        ).replace("F", "").toFloat()
+        ).replace("F", "").toFloatOrNull()
+            // PrimeTube: a corrupt/legacy speed preference must never crash the
+            // player at creation - fall back to normal speed
+            ?: 1f
 
     val autoInsertRelatedVideos: Boolean
         get() = PreferenceHelper.getBoolean(

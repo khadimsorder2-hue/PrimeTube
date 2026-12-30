@@ -541,14 +541,24 @@ class LiveTVPlayerActivity : AppCompatActivity() {
                     ?: cached.indexOfFirst { it.url == startUrl }.takeIf { it >= 0 }
                     ?: 0
             }
-            _binding?.liveQueueChip?.text =
+            // PrimeTube: the activity may finish while the slow playlist fetch
+            // is still running - launchWhenCreated keeps running after onDestroy
+            // nulls _binding, so grab it (or bail out) before ANY UI access
+            val b = _binding ?: return@launchWhenCreated
+            b.liveQueueChip?.text =
                 getString(R.string.prime_chip_channels) + " \u00b7 " + channels.size
             if (player == null) {
                 player = buildPlayer()
             }
+            // PrimeTube: launchWhenCreated keeps running while the activity is
+            // only STOPPED (user pressed home during the slow fetch) - never
+            // start playback in the background; onResume rebuilds on return
+            if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
+                return@launchWhenCreated
+            }
             // PrimeTube: THE critical wiring - the ExoPlayer must be attached
             // to the PlayerView or the video surface stays black forever
-            binding.livePlayerView.player = player
+            b.livePlayerView.player = player
             if (currentIndex !in channels.indices) currentIndex = 0
             playChannel(currentIndex)
         }

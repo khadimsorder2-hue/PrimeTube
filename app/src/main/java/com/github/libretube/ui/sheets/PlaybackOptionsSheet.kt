@@ -39,8 +39,14 @@ class PlaybackOptionsSheet(
             binding.speed.value = it
         }
 
+        // PrimeTube: clamp to the slider ranges - Material Slider THROWS
+        // IllegalStateException for values outside [valueFrom, valueTo], and a
+        // legacy/corrupt speed preference (e.g. 8.0 from an older max-speed
+        // build) crashes the sheet the moment it opens
         binding.speed.value = player.playbackParameters.speed
+            .coerceIn(binding.speed.valueFrom, binding.speed.valueTo)
         binding.pitch.value = playbackPitchToSemitone(player.playbackParameters.pitch)
+            .coerceIn(binding.pitch.valueFrom, binding.pitch.valueTo)
 
         val currentSemitone = binding.pitch.value.round(2)
         binding.semitoneEditText.setText(currentSemitone.toString())
@@ -58,8 +64,12 @@ class PlaybackOptionsSheet(
                 return@setOnEditorActionListener false
             }
 
-            val enteredSemitoneValue = editText.text.toString().toFloat()
-            if (enteredSemitoneValue.absoluteValue > SEMITONES_IN_ONE_OCTAVE) {
+            // PrimeTube: a lone "-" or "+" passes the isEmpty() check but is not
+            // a number - parse safely and show the range error instead of crashing
+            val enteredSemitoneValue = editText.text.toString().toFloatOrNull()
+            if (enteredSemitoneValue == null ||
+                enteredSemitoneValue.absoluteValue > SEMITONES_IN_ONE_OCTAVE
+            ) {
                 editText.error = context?.getString(
                     R.string.playback_pitch_semitone_error_input,
                     SEMITONES_IN_ONE_OCTAVE

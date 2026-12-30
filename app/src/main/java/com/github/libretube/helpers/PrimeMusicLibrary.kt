@@ -70,7 +70,10 @@ object PrimeMusicLibrary {
 
     private fun writeList(file: File, items: List<StreamItem>) {
         runCatching {
-            val tmp = File(file.parentFile, "${file.name}.tmp")
+            // PrimeTube: nanoTime-suffixed temp name - two writers on the same
+            // fixed .tmp name could publish a corrupt file (same pattern as
+            // PrimeFeedCache / PrimeMusicCache)
+            val tmp = File(file.parentFile, "${file.name}.${System.nanoTime()}.tmp")
             tmp.writeText(JsonHelper.json.encodeToString(items))
             if (!tmp.renameTo(file)) {
                 tmp.copyTo(file, overwrite = true)

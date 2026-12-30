@@ -49,6 +49,7 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -80,6 +81,13 @@ open class OnlinePlayerService : AbstractPlayerService() {
     private var officialDashManifest: String? = null
 
     private val scope = CoroutineScope(Dispatchers.IO)
+
+    // PrimeTube: watchdog / onError / quality-escalation recoveries live in this
+    // scope - cancel them when the service dies so they never restart a
+    // released player
+    override fun cleanupRecovery() {
+        runCatching { scope.cancel() }
+    }
 
     /*
     Current job that's loading a new video (the value is null if no video is loading at the moment).

@@ -126,7 +126,10 @@ class HomeViewModel : ViewModel() {
             withContext(Dispatchers.IO) {
                 delay(UNUSUAL_LOAD_TIME_MS)
                 if (result.isActive && !hasCachedContent) {
-                    onUnusualLoadTime.invoke()
+                    // PrimeTube: hop to the main thread - the callback shows a
+                    // Snackbar, and touching the view hierarchy off-main races
+                    // with fragment teardown and can crash the process
+                    withContext(Dispatchers.Main) { onUnusualLoadTime.invoke() }
                 }
             }
         }

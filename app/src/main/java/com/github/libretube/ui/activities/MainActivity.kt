@@ -654,7 +654,9 @@ class MainActivity : AbstractPlayerHostActivity() {
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
         // don't forward key events to the player while the search text input is used
-        if (searchItem.isActionViewExpanded) return false
+        // PrimeTube: the options menu may not be created yet on a early key-up -
+        // guard the lateinit like dispatchKeyEvent does
+        if (!::searchItem.isInitialized || searchItem.isActionViewExpanded) return false
 
         if (runOnPlayerFragment { this@runOnPlayerFragment.onKeyUp(keyCode, event) }) {
             return true

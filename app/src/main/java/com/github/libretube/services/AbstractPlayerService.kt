@@ -71,6 +71,12 @@ abstract class AbstractPlayerService : MediaLibraryService(), MediaLibrarySessio
     private var mediaLibrarySession: MediaLibrarySession? = null
     var exoPlayer: ExoPlayer? = null
 
+    /**
+     * PrimeTube: subclass hook - cancel recovery coroutines in [onDestroy] so
+     * nothing touches the released player afterwards.
+     */
+    open fun cleanupRecovery() {}
+
     private var notificationProvider: NowPlayingNotification? = null
     var trackSelector: DefaultTrackSelector? = null
 
@@ -748,6 +754,13 @@ abstract class AbstractPlayerService : MediaLibraryService(), MediaLibrarySessio
                 exoPlayer?.stop()
                 exoPlayer?.release()
             }
+
+            // PrimeTube: drop the released player + selector and cancel any
+            // subclass recovery scope, so a delayed watchdog / onError recovery
+            // coroutine can no longer call startPlayback() on the RELEASED player
+            exoPlayer = null
+            trackSelector = null
+            cleanupRecovery()
 
             kotlin.runCatching {
                 mediaLibrarySession?.release()

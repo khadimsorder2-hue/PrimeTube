@@ -137,8 +137,12 @@ object PreferenceHelper {
             remove("remember_playback_speed")
         },
         PreferenceMigration(5, 6) {
+            // PrimeTube: a corrupt stored speed must not crash the app on the
+            // very first preference access (migrate() has no runCatching) -
+            // skip the migration entirely when the value is not a number
             val currentSpeed = (settings.getString(PreferenceKeys.PLAYBACK_SPEED, null)
-                ?: return@PreferenceMigration).replace("F", "").toFloat()
+                ?: return@PreferenceMigration).replace("F", "").toFloatOrNull()
+                ?: return@PreferenceMigration
             // round to the nearest .25 playback speed
             val speed = (currentSpeed * 4f).roundToInt() / 4f
             putString(PreferenceKeys.PLAYBACK_SPEED, speed.toString())

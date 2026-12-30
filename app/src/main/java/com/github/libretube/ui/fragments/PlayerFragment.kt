@@ -331,7 +331,10 @@ class PlayerFragment : Fragment(R.layout.fragment_player), CustomPlayerCallback,
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             // set the playback speed to one if having reached the end of a livestream
-            if (playbackState == Player.STATE_BUFFERING && streams.isLive &&
+            // PrimeTube: the listener can fire (STATE_BUFFERING right after the
+            // controller connects) BEFORE the stream info is loaded - guard the
+            // lateinit or the very first buffering event crashes the player
+            if (playbackState == Player.STATE_BUFFERING && ::streams.isInitialized && streams.isLive &&
                 playerController.duration - playerController.currentPosition < 700
             ) {
                 playerController.setPlaybackSpeed(1f)

@@ -106,8 +106,11 @@ class DownloadDialog : DialogFragment() {
                 // quality picked in the spinners (best quality only when the
                 // quick-save from the video menu was used)
                 getButton(DialogInterface.BUTTON_NEUTRAL).setOnClickListener {
-                    val videoPosition = binding.videoSpinner.selectedItemPosition - 1
-                    val audioPosition = binding.audioSpinner.selectedItemPosition - 1
+                    // PrimeTube: an empty spinner (sources still fetching) reads
+                    // as position -1, so `- 1` makes -2 and slips past the == -1
+                    // guard below - clamp both so "nothing selected" is detected
+                    val videoPosition = (binding.videoSpinner.selectedItemPosition - 1).coerceAtLeast(-1)
+                    val audioPosition = (binding.audioSpinner.selectedItemPosition - 1).coerceAtLeast(-1)
                     if (videoPosition == -1 && audioPosition == -1) {
                         Toast.makeText(context, R.string.nothing_selected, Toast.LENGTH_SHORT)
                             .show()

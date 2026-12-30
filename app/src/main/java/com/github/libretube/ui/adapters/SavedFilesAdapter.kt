@@ -19,6 +19,7 @@ import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -106,9 +107,13 @@ class SavedFilesAdapter(
             }
         }
 
+        // PrimeTube: one shared IO scope for file deletes - a fresh scope per
+        // call would leak the coroutine (and its UI-update hop) with no owner
+        private val deleteScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
         private fun deleteFile(item: SavedDownload) {
             val context = binding.root.context.applicationContext
-            CoroutineScope(Dispatchers.IO).launch {
+            deleteScope.launch {
                 runCatching {
                     val uri = Uri.parse(item.uri)
                     when {
