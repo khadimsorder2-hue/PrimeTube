@@ -363,6 +363,157 @@ class StorageDownloadService : android.app.Service() {
     }
 
     /**
+     * PrimeTube: pick the audio stream that muxes cleanly with the selected
+     * video-only stream into ONE playable file:
+     * - the audio the user picked in the download dialog always wins when it
+     *   can be delivered,
+     * - otherwise the highest-bitrate audio in the SAME container family as
+     *   the video (webm/opus for webm video, AAC/mp4 for mp4 video) so the
+     *   native MediaMuxer produces a valid single file,
+     * - otherwise simply the highest-bitrate usable audio.
+     */
+    private fun pickCompatibleAudio(
+        streams: Streams,
+        video: PipedStream,
+        preferred: PipedStream?
+    ): PipedStream? {
+        if (preferred != null && isUsableStream(preferred)) return preferred
+
+        val usable = streams.audioStreams.filter { isUsableStream(it) }
+        if (usable.isEmpty()) return null
+
+        val videoIsWebm = video.mimeType.orEmpty().contains("webm") ||
+            video.format.orEmpty().contains("WEBM", ignoreCase = true)
+        val sameFamily = usable.filter {
+            val mime = it.mimeType.orEmpty()
+            val format = it.format.orEmpty()
+            if (videoIsWebm) {
+                mime.contains("webm") || mime.contains("opus") ||
+                    format.contains("WEBM", ignoreCase = true)
+            } else {
+                mime.contains("mp4") || mime.contains("mpeg") || mime.contains("aac") ||
+                    format.contains("M4A", ignoreCase = true)
+            }
+        }
+        return (sameFamily.ifEmpty { usable }).maxByOrNull { streamRank(it, audio = true) }
+    }
+
+    /**
+     * PrimeTube: download the video-only + audio streams and merge them into
+     * ONE single playable file with the native MediaExtractor/MediaMuxer
+     * pipeline ([PrimeMediaMuxer.mux]) - no re-encoding, one tap, one file.
+     *
+     * Returns false when either stream cannot be delivered or the mux itself
+     * fails, so the caller can fall back to saving separate files. A deliberate
+     * cancel reports true - the task is done on purpose, same as [saveStream].
+     */
+    private suspend fun saveMergedVideo(
+        videoId: String,
+        streams: Streams,
+        video: PipedStream,
+        audio: PipedStream,
+        rawTitle: String,
+        suffix: String
+    ): Boolean {
+        val videoIsWebm = video.mimeType.orEmpty().contains("webm") ||
+            video.format.orEmpty().contains("WEBM", ignoreCase = true)
+        val rawName = rawTitle.ifBlank { videoId }
+        val mimeType = video.mimeType.orEmpty().ifBlank { "video/mp4" }
+        val extension = if (videoIsWebm) "webm" else "mp4"
+        val fileName = sanitizeFileName("$rawName$suffix.$extension")
+
+        speedCalculators[videoId] = PrimeSpeedCalculator()
+        PrimeDownloadTracker.upsert(
+            PrimeActiveDownload(
+                key = trackerKey(videoId),
+                title = fileName,
+                state = PrimeDownloadState.DOWNLOADING,
+                canCancel = true
+            )
+        )
+        val totalBytes = (video.contentLength.takeIf { it > 0 } ?: 0L) +
+            (audio.contentLength.takeIf { it > 0 } ?: 0L)
+        updateProgress(videoId, 0L, totalBytes, fileName)
+
+        val tempVideo = downloadToTempFile(videoId, streams, video, fileName)
+        if (tempVideo == null) {
+            speedCalculators.remove(videoId)
+            return false
+        }
+        if (isCancelled(videoId)) {
+            tempVideo.delete()
+            speedCalculators.remove(videoId)
+            finishCancelled(videoId)
+            return true
+        }
+
+        val tempAudio = downloadToTempFile(videoId, streams, audio, fileName)
+        if (tempAudio == null) {
+            tempVideo.delete()
+            speedCalculators.remove(videoId)
+            return false
+        }
+        if (isCancelled(videoId)) {
+            tempVideo.delete()
+            tempAudio.delete()
+            speedCalculators.remove(videoId)
+            finishCancelled(videoId)
+            return true
+        }
+
+        // merge video + audio into ONE file without re-encoding
+        val muxedFile = File.createTempFile("prime_mux_", ".bin", cacheDir)
+        val muxOk = runCatching {
+            PrimeMediaMuxer.mux(tempVideo, tempAudio, muxedFile, videoIsWebm)
+        }.getOrElse {
+            it.printStackTrace()
+            false
+        }
+        tempVideo.delete()
+        tempAudio.delete()
+        if (isCancelled(videoId)) {
+            muxedFile.delete()
+            speedCalculators.remove(videoId)
+            finishCancelled(videoId)
+            return true
+        }
+        if (!muxOk) {
+            muxedFile.delete()
+            speedCalculators.remove(videoId)
+            return false
+        }
+
+        val published = runCatching {
+            publishTempFile(muxedFile, fileName, mimeType, videoId)
+        }.getOrElse {
+            it.printStackTrace()
+            muxedFile.delete()
+            speedCalculators.remove(videoId)
+            notifyFinished(videoId, false, it.message ?: "error")
+            return false
+        }
+        muxedFile.delete()
+        speedCalculators.remove(videoId)
+
+        val (savedUri, sizeBytes) = published
+        DatabaseHolder.Database.savedDownloadDao().insert(
+            SavedDownload(
+                videoId = videoId,
+                title = rawName + suffix,
+                uploader = streams.uploader,
+                uri = savedUri.toString(),
+                fileName = queryDisplayName(savedUri) ?: fileName,
+                sizeBytes = sizeBytes,
+                duration = streams.duration,
+                savedAt = System.currentTimeMillis()
+            )
+        )
+
+        notifyFinished(videoId, true, fileName)
+        return true
+    }
+
+    /**
      * Download one stream into a temp file (raw URL first, SABR protocol as
      * fallback) and publish it into the phone storage. Returns false when the
      * stream could not be delivered at all.
