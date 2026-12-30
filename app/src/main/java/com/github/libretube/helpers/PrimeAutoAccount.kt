@@ -42,12 +42,12 @@ object PrimeAutoAccount {
     private const val USER_POOL = "abcdefghijklmnopqrstuvwxyz0123456789"
     private val random = SecureRandom()
 
-    private fun loadAccounts(): MutableMap<String, PrimeStoredAccount> {
+    private fun loadAccounts(): Map<String, PrimeStoredAccount> {
         val raw = PreferenceHelper.getString(PREF_KEY, "")
-        if (raw.isBlank()) return mutableMapOf()
+        if (raw.isBlank()) return emptyMap()
         return runCatching {
             JsonHelper.json.decodeFromString<Map<String, PrimeStoredAccount>>(raw)
-        }.getOrDefault(mutableMapOf())
+        }.getOrDefault(emptyMap())
     }
 
     private fun saveAccounts(accounts: Map<String, PrimeStoredAccount>) {
@@ -86,7 +86,7 @@ object PrimeAutoAccount {
      */
     private suspend fun ensureAccountToken(apiUrl: String): String? {
         val authApi = RetrofitInstance.buildRetrofitInstance<PipedAuthApi>(apiUrl)
-        val accounts = loadAccounts()
+        val accounts = loadAccounts().toMutableMap()
         val credentials = accounts[apiUrl] ?: run {
             val created = PrimeStoredAccount(randomUsername(), randomPassword())
             // PrimeTube: register once - a failure (registration disabled,
