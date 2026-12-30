@@ -852,6 +852,7 @@ class MainActivity : AbstractPlayerHostActivity() {
         }
 
         splash.setOnClickListener { dismissSplash() }
-        splash.postDelayed({ dismissSplash() }, if (animScale == 0f) 400L else 1300L)
+        // PrimeTube: keep the cinema-grade splash up for 5 seconds
+        splash.postDelayed({ dismissSplash() }, if (animScale == 0f) 400L else 5000L)
     }
 }

@@ -380,10 +380,12 @@ open class OnlinePlayerService : AbstractPlayerService() {
                     }.getOrElse { primaryError ->
                         Log.e(TAG(), primaryError.stackTraceToString())
 
-                        // PrimeTube: age-restricted videos and blocked instances often work
-                        // through the other source (local extraction <-> Piped) - retry once
+                        // PrimeTube: age-restricted videos and blocked/dead instances
+                        // are rescued by the full failover chain - the other source
+                        // (local extraction <-> Piped) plus every known public Piped
+                        // instance in turn, so one broken instance never kills playback
                         runCatching {
-                            MediaServiceRepository.getStreamsFromAlternativeSource(videoId)
+                            MediaServiceRepository.getStreamsWithFailover(videoId)
                         }.getOrElse { alternativeError ->
                             Log.e(TAG(), alternativeError.stackTraceToString())
                             fetchError = if (alternativeError == primaryError) {

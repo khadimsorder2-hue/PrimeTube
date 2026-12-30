@@ -64,6 +64,47 @@ interface MediaServiceRepository {
             }
             return runCatching { alternative.getStreams(videoId) }.getOrNull()
         }
+
+        /**
+         * PrimeTube: full stream-load failover chain.
+         *
+         * 1. the currently selected source (local extraction or the user's
+         *    Piped instance),
+         * 2. the OTHER source,
+         * 3. the remaining known public Piped instances one by one - YouTube
+         *    blocks or kills instances regularly, so a single dead instance
+         *    must never make playback impossible.
+         *
+         * Returns null when EVERY source failed.
+         */
+        suspend fun getStreamsWithFailover(videoId: String): Streams? {
+            runCatching { instance.getStreams(videoId) }.getOrNull()?.let { return it }
+
+            getStreamsFromAlternativeSource(videoId)?.let { return it }
+
+            for (fallbackUrl in FALLBACK_PIPED_INSTANCES) {
+                if (fallbackUrl == PipedMediaServiceRepository.apiUrl) continue
+                val streams = runCatching {
+                    RetrofitInstance.buildRetrofitInstance<PipedApi>(fallbackUrl)
+                        .getStreams(videoId)
+                }.getOrNull()
+                if (streams != null) return streams
+            }
+            return null
+        }
+
+        /**
+         * PrimeTube: known public Piped instances used as last-resort stream
+         * sources, most-reliable first (verified alive as of Dec 2026; the
+         * dead ones fail fast and cost only one quick request).
+         */
+        private val FALLBACK_PIPED_INSTANCES = listOf(
+            "https://api.piped.private.coffee",
+            "https://api.piped.projectsegfau.lt",
+            "https://pipedapi.adminforge.de",
+            "https://pipedapi.reallyaweso.me",
+            "https://pipedapi.kavin.rocks"
+        )
     }
 }
 
