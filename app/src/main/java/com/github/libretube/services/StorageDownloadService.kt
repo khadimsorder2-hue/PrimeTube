@@ -28,6 +28,7 @@ import com.github.libretube.enums.FileType
 import com.github.libretube.extensions.formatAsFileSize
 import com.github.libretube.helpers.PreferenceHelper
 import com.github.libretube.helpers.PrimeDownloadTracker
+import com.github.libretube.helpers.PrimeMediaMuxer
 import com.github.libretube.helpers.PrimeDownloadTracker.PrimeActiveDownload
 import com.github.libretube.helpers.PrimeDownloadTracker.PrimeDownloadState
 import com.github.libretube.helpers.PrimeSpeedCalculator
@@ -122,9 +123,13 @@ class StorageDownloadService : android.app.Service() {
         // PrimeTube: a fresh task always resets any leftover cancel flag of a
         // previous download of the same video
         cancelFlags[videoId] = AtomicBoolean(false)
+        val key = trackerKey(videoId)
+        PrimeDownloadTracker.setCancelListener(key) {
+            cancel(applicationContext, videoId)
+        }
         PrimeDownloadTracker.upsert(
             PrimeActiveDownload(
-                key = trackerKey(videoId),
+                key = key,
                 title = task.videoId,
                 state = PrimeDownloadState.QUEUED,
                 canCancel = true
@@ -239,6 +244,26 @@ class StorageDownloadService : android.app.Service() {
                         .maxByOrNull { it.height ?: 0 }
             }
 
+            val preferredAudio = resolveAudio(streams, task.audioQuality, task.audioFormat)
+            val audio = if (video != null) {
+                pickCompatibleAudio(streams, video, preferredAudio)
+            } else {
+                preferredAudio ?: streams.audioStreams
+                    .filter { isUsableStream(it) }
+                    .maxByOrNull { streamRank(it, audio = true) }
+            }
+            if (video != null && audio != null) {
+                val mergedOk = saveMergedVideo(
+                    videoId = videoId,
+                    streams = streams,
+                    video = video,
+                    audio = audio,
+                    rawTitle = streams.title,
+                    suffix = " (${video.quality.orEmpty()})"
+                )
+                if (mergedOk) return
+            }
+            // Fallback if only one stream exists or muxing failed on an exotic codec
             var savedAny = false
             if (video != null) {
                 savedAny = saveStream(
@@ -248,10 +273,6 @@ class StorageDownloadService : android.app.Service() {
                 )
             }
             if (isCancelled(videoId)) return finishCancelled(videoId)
-            val audio = resolveAudio(streams, task.audioQuality, task.audioFormat)
-                ?: streams.audioStreams
-                    .filter { isUsableStream(it) }
-                    .maxByOrNull { streamRank(it, audio = true) }
             if (audio != null) {
                 savedAny = saveStream(
                     videoId, streams, audio, isAudio = true,
@@ -278,9 +299,19 @@ class StorageDownloadService : android.app.Service() {
         val video = streams.videoStreams
             .filter { it.videoOnly == true && isUsableStream(it) }
             .maxByOrNull { streamRank(it, audio = false) }
-        val audio = streams.audioStreams
-            .filter { isUsableStream(it) }
-            .maxByOrNull { streamRank(it, audio = true) }
+        val audio = if (video != null) {
+            pickCompatibleAudio(streams, video, null)
+        } else {
+            streams.audioStreams
+                .filter { isUsableStream(it) }
+                .maxByOrNull { streamRank(it, audio = true) }
+        }
+
+        if (video != null && audio != null) {
+            if (saveMergedVideo(videoId, streams, video, audio, rawTitle = streams.title, suffix = "")) {
+                return
+            }
+        }
 
         var savedAny = false
         if (video != null) {
@@ -447,7 +478,10 @@ class StorageDownloadService : android.app.Service() {
             if (runDownloadProvider(provider, item, videoId, fileName)) return temp
         }
 
-        if (isCancelled(videoId)) return null
+        if (isCancelled(videoId)) {
+            temp.delete()
+            return null
+        }
 
         // attempt 2: SABR protocol client - YouTube's new streaming protocol
         if (stream.itag != null && stream.lastModified != null) {
@@ -757,12 +791,13 @@ class StorageDownloadService : android.app.Service() {
                 )
             )
         }
-        scope.launch {
-            delay(if (success) TERMINAL_ROW_LIFETIME_MS else FAILED_ROW_LIFETIME_MS)
-            PrimeDownloadTracker.remove(key)
-        }
+        // PrimeTube: use tracker's process-scoped handler so cleanup still fires after stopSelf()
+        PrimeDownloadTracker.scheduleAutoRemove(
+            key,
+            if (success) TERMINAL_ROW_LIFETIME_MS else FAILED_ROW_LIFETIME_MS
+        )
         runCatching {
-            if (success) stopForeground(STOP_FOREGROUND_DETACH)
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_DETACH)
         }
     }
 

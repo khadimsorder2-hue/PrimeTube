@@ -1,6 +1,10 @@
 package com.github.libretube.ui.dialogs
 
 import android.app.Dialog
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.result.contract.ActivityResultContracts
+import com.github.libretube.constants.PreferenceKeys
 import android.content.DialogInterface
 import android.os.Bundle
 import android.text.InputFilter
@@ -43,6 +47,33 @@ class DownloadDialog : DialogFragment() {
     // that the user never touched)
     private var videoStreamList: List<PipedStream> = emptyList()
     private var audioStreamList: List<PipedStream> = emptyList()
+    private var folderNameView: android.widget.TextView? = null
+
+    // PrimeTube: SAF folder picker right inside DownloadDialog
+    private val folderPicker = registerForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri: Uri? ->
+        if (uri == null) return@registerForActivityResult
+        runCatching {
+            requireContext().contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            )
+        }
+        PreferenceHelper.putString(PreferenceKeys.MP4_DOWNLOAD_FOLDER, uri.toString())
+        updateFolderLabel()
+    }
+
+    private fun updateFolderLabel() {
+        val raw = PreferenceHelper.getString(PreferenceKeys.MP4_DOWNLOAD_FOLDER, "")
+        folderNameView?.text = if (raw.isBlank()) {
+            getString(R.string.prime_download_folder_default)
+        } else {
+            Uri.decode(raw.substringAfterLast("%3A").substringAfterLast(":")).ifBlank {
+                Uri.parse(raw).lastPathSegment ?: getString(R.string.prime_download_folder_default)
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -51,6 +82,11 @@ class DownloadDialog : DialogFragment() {
 
     override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
         val binding = DialogDownloadBinding.inflate(layoutInflater)
+        folderNameView = binding.downloadFolderName
+        updateFolderLabel()
+        binding.btnChooseFolder.setOnClickListener {
+            runCatching { folderPicker.launch(null) }
+        }
 
         fetchAvailableSources(binding)
 

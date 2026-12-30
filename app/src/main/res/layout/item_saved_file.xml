@@ -1,59 +1,96 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- PrimeTube: list row for a video saved as MP4 file to user storage -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- PrimeTube: list card for a video/audio saved to user storage -->
+<com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="?android:selectableItemBackground"
-    android:foreground="?android:selectableItemBackground"
-    android:gravity="center_vertical"
-    android:orientation="horizontal"
-    android:paddingHorizontal="14dp"
-    android:paddingVertical="10dp">
-
-    <ImageView
-        android:layout_width="24dp"
-        android:layout_height="24dp"
-        android:importantForAccessibility="no"
-        android:src="@drawable/ic_download_folder"
-        app:tint="?android:textColorPrimary" />
+    android:layout_marginHorizontal="12dp"
+    android:layout_marginVertical="4dp"
+    android:clickable="true"
+    android:focusable="true"
+    app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
+    app:cardCornerRadius="14dp"
+    app:cardElevation="0dp"
+    app:strokeWidth="0dp">
 
     <LinearLayout
-        android:layout_width="0dp"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginStart="12dp"
-        android:layout_weight="1"
-        android:orientation="vertical">
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="12dp"
+        android:paddingVertical="12dp">
 
-        <TextView
-            android:id="@+id/saved_title"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:textSize="16sp"
-            android:textStyle="bold"
-            tools:text="Some video title" />
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            app:cardBackgroundColor="?attr/colorPrimaryContainer"
+            app:cardCornerRadius="20dp"
+            app:cardElevation="0dp"
+            app:strokeWidth="0dp">
 
-        <TextView
-            android:id="@+id/saved_subtitle"
-            android:layout_width="match_parent"
+            <ImageView
+                android:id="@+id/saved_icon"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:layout_gravity="center"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_video"
+                app:tint="?attr/colorOnPrimaryContainer" />
+        </com.google.android.material.card.MaterialCardView>
+
+        <LinearLayout
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:textSize="13sp"
-            tools:text="Channel • 12.3 MB • 01:42 • file.mp4" />
+            android:layout_marginStart="12dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/saved_title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="?android:attr/textColorPrimary"
+                android:textSize="15sp"
+                android:textStyle="bold"
+                tools:text="Some video title" />
+
+            <TextView
+                android:id="@+id/saved_subtitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="?android:attr/textColorSecondary"
+                android:textSize="12.5sp"
+                tools:text="Channel • 12.3 MB • 01:42 • file.mp4" />
+
+        </LinearLayout>
+
+        <ImageView
+            android:id="@+id/saved_share"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="?android:selectableItemBackgroundBorderless"
+            android:contentDescription="@string/share"
+            android:padding="9dp"
+            android:src="@drawable/ic_share"
+            app:tint="?attr/colorControlNormal" />
+
+        <ImageView
+            android:id="@+id/saved_delete"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="?android:selectableItemBackgroundBorderless"
+            android:contentDescription="@string/delete_file"
+            android:padding="9dp"
+            android:src="@drawable/ic_delete"
+            app:tint="?attr/colorControlNormal" />
 
     </LinearLayout>
 
-    <ImageView
-        android:id="@+id/saved_delete"
-        android:layout_width="40dp"
-        android:layout_height="40dp"
-        android:background="?android:selectableItemBackgroundBorderless"
-        android:contentDescription="@string/delete_file"
-        android:padding="8dp"
-        android:src="@drawable/ic_delete" />
-
-</LinearLayout>
+</com.google.android.material.card.MaterialCardView>

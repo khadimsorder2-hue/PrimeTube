@@ -155,6 +155,25 @@
 
                     </LinearLayout>
 
+                    <TextView
+                        android:id="@+id/volume_boost_label"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginHorizontal="23dp"
+                        android:layout_marginTop="16dp"
+                        android:text="@string/prime_volume_boost" />
+
+                    <com.google.android.material.slider.Slider
+                        android:id="@+id/volume_boost"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginHorizontal="20dp"
+                        android:layout_marginTop="4dp"
+                        android:stepSize="1.0"
+                        android:value="0.0"
+                        android:valueFrom="0.0"
+                        android:valueTo="15.0" />
+
                     <com.google.android.material.checkbox.MaterialCheckBox
                         android:id="@+id/skip_silence"
                         android:layout_width="match_parent"

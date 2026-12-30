@@ -55,6 +55,24 @@ object LiveTvHelper {
         val uri: String
     )
 
+    /** PrimeTube: curated verified public IPTV playlists from GitHub (iptv-org/iptv & Free-TV/IPTV). */
+    data class PresetSource(
+        val name: String,
+        val type: String,
+        val url: String
+    )
+
+    val GITHUB_PRESETS: List<PresetSource> = listOf(
+        PresetSource("Free-TV HD (Global)", TYPE_M3U8, "https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8"),
+        PresetSource("IPTV-Org: Bangladesh", TYPE_M3U, "https://iptv-org.github.io/iptv/countries/bd.m3u"),
+        PresetSource("IPTV-Org: Bengali", TYPE_M3U, "https://iptv-org.github.io/iptv/languages/ben.m3u"),
+        PresetSource("IPTV-Org: India", TYPE_M3U, "https://iptv-org.github.io/iptv/countries/in.m3u"),
+        PresetSource("IPTV-Org: Sports", TYPE_M3U, "https://iptv-org.github.io/iptv/categories/sports.m3u"),
+        PresetSource("IPTV-Org: News", TYPE_M3U, "https://iptv-org.github.io/iptv/categories/news.m3u"),
+        PresetSource("IPTV-Org: Movies", TYPE_M3U, "https://iptv-org.github.io/iptv/categories/movies.m3u"),
+        PresetSource("IPTV-Org: Music TV", TYPE_M3U, "https://iptv-org.github.io/iptv/categories/music.m3u")
+    )
+
     private val client by lazy {
         OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
@@ -108,8 +126,8 @@ object LiveTvHelper {
             return false
         }
 
+        // PrimeTube: keep the built-in default source intact as a reliable fallback
         val sources = getSources(context).toMutableList()
-        sources.removeAll { it.id == DEFAULT_SOURCE_ID && it.uri == DEFAULT_SOURCE_URL && sources.size > 1 }
         val source = LiveTvSource(
             id = UUID.randomUUID().toString().substring(0, 8),
             name = cleanName,
@@ -154,8 +172,9 @@ object LiveTvHelper {
         val editor = prefs(context).edit().putString(KEY_SOURCES, array.toString())
         if (getActiveSource(context).id == id) {
             editor.putString(KEY_ACTIVE, sources.first().id)
-            cacheFile(context, id).delete()
         }
+        // PrimeTube: always delete the removed source's cache file, active or not
+        runCatching { cacheFile(context, id).delete() }
         editor.apply()
     }
 
@@ -228,6 +247,7 @@ object LiveTvHelper {
                 client.newCall(
                     Request.Builder().url(source.uri).build()
                 ).execute().use { response ->
+                    if (!response.isSuccessful) return@use ""
                     response.body?.string().orEmpty()
                 }
             }

@@ -10,21 +10,30 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import com.github.libretube.R
 import com.github.libretube.databinding.FragmentDownloadContentBinding
 import com.github.libretube.db.DatabaseHolder.Database
+import com.github.libretube.db.obj.SavedDownload
+import com.github.libretube.extensions.formatAsFileSize
 import com.github.libretube.ui.adapters.SavedFilesAdapter
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * PrimeTube: "Saved files" tab of the Downloads page - shows the history of videos
- * saved as normal MP4 files into the user's storage (phone storage or SD card) by
- * the "Save to storage (MP4)" downloader.
+ * PrimeTube: Dedicated "Saved files" tab of the Download Manager — displays merged
+ * videos & high-quality audio saved to user storage with All/Video/Audio filtering,
+ * total storage summary, 1-tap open, share, and delete.
  */
 class SavedFilesFragmentPage : Fragment(R.layout.fragment_download_content) {
     private var _binding: FragmentDownloadContentBinding? = null
     private val binding get() = _binding!!
 
-    private val adapter = SavedFilesAdapter()
+    private var allItems: List<SavedDownload> = emptyList()
+    private var filterMode: Int = FILTER_ALL
+
+    private val adapter = SavedFilesAdapter { deleted ->
+        allItems = allItems.filterNot { it.videoId == deleted.videoId }
+        applyFilterAndSummary()
+    }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         _binding = FragmentDownloadContentBinding.bind(view)
@@ -33,12 +42,16 @@ class SavedFilesFragmentPage : Fragment(R.layout.fragment_download_content) {
         binding.downloadsRecView.layoutManager = LinearLayoutManager(requireContext())
         binding.downloadsRecView.adapter = adapter
 
+        binding.sortType.setOnClickListener {
+            filterMode = (filterMode + 1) % 3
+            applyFilterAndSummary()
+        }
+
         loadSavedFiles()
     }
 
     override fun onResume() {
         super.onResume()
-        // new files may have been saved since the last visit
         loadSavedFiles()
     }
 
@@ -50,11 +63,48 @@ class SavedFilesFragmentPage : Fragment(R.layout.fragment_download_content) {
     private fun loadSavedFiles() {
         lifecycleScope.launch {
             val items = withContext(Dispatchers.IO) { Database.savedDownloadDao().getAll() }
-
-            _binding ?: return@launch
-            adapter.submitList(items)
-            binding.downloadsEmpty.isGone = items.isNotEmpty()
-            binding.downloadsRecView.isVisible = items.isNotEmpty()
+            if (_binding == null) return@launch
+            allItems = items
+            applyFilterAndSummary()
         }
+    }
+
+    private fun isAudioFile(fileName: String): Boolean {
+        val ext = fileName.substringAfterLast('.', "").lowercase(Locale.US)
+        return ext in setOf("m4a", "opus", "ogg", "mp3")
+    }
+
+    private fun applyFilterAndSummary() {
+        val b = _binding ?: return
+        b.sortType.text = getString(
+            when (filterMode) {
+                FILTER_VIDEO -> R.string.video
+                FILTER_AUDIO -> R.string.audio
+                else -> R.string.prime_category_all
+            }
+        )
+        val filtered = when (filterMode) {
+            FILTER_VIDEO -> allItems.filterNot { isAudioFile(it.fileName) }
+            FILTER_AUDIO -> allItems.filter { isAudioFile(it.fileName) }
+            else -> allItems
+        }
+        val totalBytes = filtered.sumOf { it.sizeBytes.coerceAtLeast(0L) }
+        b.playlistName.isVisible = filtered.isNotEmpty()
+        if (filtered.isNotEmpty()) {
+            b.playlistName.text = getString(
+                R.string.prime_saved_files_summary,
+                filtered.size,
+                totalBytes.formatAsFileSize()
+            )
+        }
+        adapter.submitList(filtered)
+        b.downloadsEmpty.isGone = filtered.isNotEmpty()
+        b.downloadsRecView.isVisible = filtered.isNotEmpty()
+    }
+
+    companion object {
+        private const val FILTER_ALL = 0
+        private const val FILTER_VIDEO = 1
+        private const val FILTER_AUDIO = 2
     }
 }

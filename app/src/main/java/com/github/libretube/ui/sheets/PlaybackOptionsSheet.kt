@@ -115,6 +115,22 @@ class PlaybackOptionsSheet(
             )
             PreferenceHelper.putBoolean(PreferenceKeys.SKIP_SILENCE, isChecked)
         }
+
+        val savedBoost = PreferenceHelper.getInt(PreferenceKeys.VOLUME_BOOST_DB, 0).coerceIn(0, 15)
+        binding.volumeBoost.value = savedBoost.toFloat()
+        binding.volumeBoost.setLabelFormatter { value ->
+            val db = value.toInt()
+            if (db == 0) "Off" else "+${db} dB"
+        }
+        binding.volumeBoost.addOnChangeListener { _, value, fromUser ->
+            if (!fromUser) return@addOnChangeListener
+            val db = value.toInt().coerceIn(0, 15)
+            PreferenceHelper.putInt(PreferenceKeys.VOLUME_BOOST_DB, db)
+            player.sendCustomCommand(
+                AbstractPlayerService.runPlayerActionCommand,
+                bundleOf(PlayerCommand.SET_VOLUME_BOOST.name to db)
+            )
+        }
     }
 
     override fun onDestroyView() {

@@ -42,4 +42,17 @@ object NetworkHelper {
 
         return connectivityManager.isActiveNetworkMetered
     }
+
+    /**
+     * PrimeTube: detect weak / slow internet links (low downstream bandwidth or
+     * metered cellular) so video & Live TV players can switch to smoother
+     * low-internet buffering and faster ABR quality step-down.
+     */
+    fun isSlowNetwork(context: Context): Boolean {
+        val cm = context.getSystemService<ConnectivityManager>() ?: return false
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+        val downKbps = caps.linkDownstreamBandwidthKbps
+        if (downKbps in 1..2500) return true
+        return caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) && cm.isActiveNetworkMetered
+    }
 }

@@ -6,17 +6,23 @@
         android:icon="@drawable/ic_home"
         android:title="@string/startpage" />
 
+    <!-- PrimeTube: SimpMusic-inspired YouTube Music section -->
     <item
-        android:id="@+id/trendsFragment"
-        android:icon="@drawable/ic_trending"
-        android:title="@string/trends"
-        android:visible="false" />
+        android:id="@+id/musicFragment"
+        android:icon="@drawable/ic_nav_music"
+        android:title="@string/prime_music_title" />
 
-    <!-- PrimeTube: "Continue watching" replaces the subscriptions tab -->
+    <!-- PrimeTube: Dedicated Download Manager in the bottom navbar -->
     <item
-        android:id="@+id/continueWatchingFragment"
-        android:icon="@drawable/ic_restore"
-        android:title="@string/continue_watching" />
+        android:id="@+id/downloadsFragment"
+        android:icon="@drawable/ic_download_filled"
+        android:title="@string/downloads" />
+
+    <!-- PrimeTube: Live TV - IPTV playlist channels in a numbered grid -->
+    <item
+        android:id="@+id/liveTVFragment"
+        android:icon="@drawable/ic_nav_live"
+        android:title="@string/prime_live_tv" />
 
     <item
         android:id="@+id/libraryFragment"
@@ -24,15 +30,15 @@
         android:title="@string/library" />
 
     <item
-        android:id="@+id/downloadsFragment"
-        android:icon="@drawable/ic_download_filled"
-        android:title="@string/downloads"
+        android:id="@+id/trendsFragment"
+        android:icon="@drawable/ic_trending"
+        android:title="@string/trends"
         android:visible="false" />
 
-    <!-- PrimeTube: Live TV - IPTV playlist channels in a numbered grid (4th item) -->
     <item
-        android:id="@+id/liveTVFragment"
-        android:icon="@drawable/ic_nav_live"
-        android:title="@string/prime_live_tv" />
+        android:id="@+id/continueWatchingFragment"
+        android:icon="@drawable/ic_restore"
+        android:title="@string/continue_watching"
+        android:visible="false" />
 
 </menu>

@@ -29,14 +29,14 @@ jobs:
       - name: Build debug APK
         env:
           # PrimeTube: inject the build version for the in-app updater
-          PRIMETUBE_VERSION: 32.1-dev-${{ github.run_number }}
+          PRIMETUBE_VERSION: 32.10-dev-${{ github.run_number }}
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug --stacktrace
 
       - name: Build release APK
         env:
-          PRIMETUBE_VERSION: 32.1-dev-${{ github.run_number }}
+          PRIMETUBE_VERSION: 32.10-dev-${{ github.run_number }}
         run: ./gradlew assembleRelease --stacktrace
 
       - name: Prepare signing keystore
@@ -69,9 +69,9 @@ jobs:
             --ks-key-alias primetube \
             --ks-pass "pass:$STORE_PASS" \
             --key-pass "pass:$STORE_PASS" \
-            --out app/build/outputs/apk/release/PrimeTube-v32.1-release.apk \
+            --out app/build/outputs/apk/release/PrimeTube-v32.10-release.apk \
             app/build/outputs/apk/release/aligned.apk
-          "$BT/apksigner" verify --print-certs app/build/outputs/apk/release/PrimeTube-v32.1-release.apk
+          "$BT/apksigner" verify --print-certs app/build/outputs/apk/release/PrimeTube-v32.10-release.apk
           rm -f app/build/outputs/apk/release/aligned.apk
 
       - name: Upload debug APK
@@ -84,4 +84,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: PrimeTube-release-signed-apk
-          path: app/build/outputs/apk/release/PrimeTube-v32.1-release.apk
+          path: app/build/outputs/apk/release/PrimeTube-v32.10-release.apk

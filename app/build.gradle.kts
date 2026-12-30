@@ -34,10 +34,10 @@ android {
         applicationId = "com.github.libretube"
         minSdk = 26
         targetSdk = 36
-        versionCode = 82
-        // PrimeTube: CI injects the real build version (e.g. "32.1-build18")
+        versionCode = 91
+        // PrimeTube: CI injects the real build version (e.g. "32.2-build31")
         // so the in-app updater can compare against the release tag
-        versionName = System.getenv("PRIMETUBE_VERSION") ?: "32.1"
+        versionName = System.getenv("PRIMETUBE_VERSION") ?: "32.10"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         resValue("string", "app_name", "PrimeTube")
     }

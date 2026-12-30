@@ -14,12 +14,14 @@ import com.github.libretube.constants.IntentData.appUpdateURL
 import com.github.libretube.util.PrimeUpdater
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import java.io.File
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
  * PrimeTube: "new version" dialog with a REAL in-app update flow - pressing
- * download fetches the release APK (with progress) and hands it to the system
- * installer, which updates the app in place (same signature).
+ * download fetches the release APK (with live progress & real cancellation)
+ * and hands it to the system installer, which updates the app in place.
  */
 class UpdateAvailableDialog : DialogFragment() {
 
@@ -44,50 +46,65 @@ class UpdateAvailableDialog : DialogFragment() {
                 startDownload()
             }
             .setNegativeButton(R.string.tooltip_dismiss, null)
-            .show()
+            .create()
     }
 
     private fun startDownload() {
         val url = apkUrl
+        val activity = activity ?: return
         if (url.isNullOrBlank()) {
-            Toast.makeText(requireContext(), R.string.prime_update_no_apk, Toast.LENGTH_LONG)
+            Toast.makeText(activity, R.string.prime_update_no_apk, Toast.LENGTH_LONG)
                 .show()
             return
         }
-        val activity = requireActivity()
 
-        // PrimeTube: small indeterminate->determinate progress dialog
-        val view = layoutInflater.inflate(R.layout.prime_update_progress, null, false)
+        // PrimeTube: indeterminate -> determinate progress dialog owned by the host activity
+        val view = activity.layoutInflater.inflate(R.layout.prime_update_progress, null, false)
         val progress = view.findViewById<ProgressBar>(R.id.updateProgress)
         val label = view.findViewById<TextView>(R.id.updateProgressLabel)
         label.setText(R.string.prime_update_checking)
 
+        var downloadJob: Job? = null
+
         val dialog = MaterialAlertDialogBuilder(activity)
             .setTitle(R.string.prime_update)
             .setView(view)
-            .setNegativeButton(R.string.cancel, null)
+            .setCancelable(false)
+            .setNegativeButton(R.string.cancel) { d, _ ->
+                downloadJob?.cancel()
+                d.dismiss()
+            }
             .create()
         dialog.show()
 
-        activity.lifecycleScope.launch {
+        downloadJob = activity.lifecycleScope.launch {
             try {
                 val file: File = PrimeUpdater.downloadApk(activity, url) { percent ->
-                    // PrimeTube: the download runs on IO - marshal to the UI
+                    // PrimeTube: marshal progress updates to UI using activity context
+                    // (this DialogFragment is already dismissed once the positive button is tapped)
                     view.post {
-                        if (!isAdded || !dialog.isShowing) return@post
+                        if (activity.isFinishing || activity.isDestroyed || !dialog.isShowing) {
+                            return@post
+                        }
                         progress.isIndeterminate = false
                         progress.progress = percent
-                        label.text = getString(R.string.prime_update_downloading, percent)
+                        label.text = activity.getString(R.string.prime_update_downloading, percent)
                     }
                 }
                 if (dialog.isShowing) dialog.dismiss()
-                Toast.makeText(activity, R.string.prime_update_installing, Toast.LENGTH_SHORT)
-                    .show()
-                PrimeUpdater.installApk(activity, file)
+                if (!activity.isFinishing && !activity.isDestroyed) {
+                    Toast.makeText(activity, R.string.prime_update_installing, Toast.LENGTH_SHORT)
+                        .show()
+                    PrimeUpdater.installApk(activity, file)
+                }
+            } catch (_: CancellationException) {
+                if (dialog.isShowing) dialog.dismiss()
             } catch (e: Exception) {
                 e.printStackTrace()
                 if (dialog.isShowing) dialog.dismiss()
-                Toast.makeText(activity, R.string.prime_update_failed, Toast.LENGTH_LONG).show()
+                if (!activity.isFinishing && !activity.isDestroyed) {
+                    Toast.makeText(activity, R.string.prime_update_failed, Toast.LENGTH_LONG).show()
+                }
             }
         }
     }

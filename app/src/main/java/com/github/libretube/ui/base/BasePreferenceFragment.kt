@@ -1,5 +1,9 @@
 package com.github.libretube.ui.base
 
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.RectF
 import android.os.Bundle
 import android.text.InputType
 import android.view.View
@@ -10,14 +14,17 @@ import androidx.preference.ListPreference
 import androidx.preference.MultiSelectListPreference
 import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
+import androidx.recyclerview.widget.RecyclerView
 import com.github.libretube.R
 import com.github.libretube.databinding.DialogTextPreferenceBinding
+import com.github.libretube.helpers.ThemeHelper
 import com.github.libretube.ui.extensions.onSystemInsets
 import com.github.libretube.ui.preferences.EditNumberPreference
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
 /**
- * PreferenceFragmentCompat using the [MaterialAlertDialogBuilder] instead of the old dialog builder
+ * PreferenceFragmentCompat using the [MaterialAlertDialogBuilder] and PrimeTube's
+ * borderless Material 3 tonal card-row styling across every Settings screen.
  */
 abstract class BasePreferenceFragment : PreferenceFragmentCompat() {
 
@@ -28,9 +35,61 @@ abstract class BasePreferenceFragment : PreferenceFragmentCompat() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+
+        // PrimeTube: premium borderless Material 3 Settings — zero harsh dividers,
+        // spacious padding, and soft tonal rounded preference surfaces
+        setDivider(null)
+        setDividerHeight(0)
+
+        val density = resources.displayMetrics.density
+        val hPad = (density * 12).toInt()
+        val vPad = (density * 8).toInt()
+        val itemGap = (density * 6).toInt()
+        val cornerRadius = density * 16f
+        val surfaceColor = ThemeHelper.getThemeColor(
+            requireContext(),
+            com.google.android.material.R.attr.colorSurfaceContainerLow
+        )
+
+        listView.clipToPadding = false
+        listView.setPadding(hPad, vPad, hPad, vPad)
+        listView.addItemDecoration(object : RecyclerView.ItemDecoration() {
+            private val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = surfaceColor
+                style = Paint.Style.FILL
+            }
+            private val rect = RectF()
+
+            override fun getItemOffsets(
+                outRect: Rect,
+                child: View,
+                parent: RecyclerView,
+                state: RecyclerView.State
+            ) {
+                outRect.set(0, itemGap / 2, 0, itemGap / 2)
+            }
+
+            override fun onDraw(c: Canvas, parent: RecyclerView, state: RecyclerView.State) {
+                for (i in 0 until parent.childCount) {
+                    val child = parent.getChildAt(i)
+                    // Skip category header views (they have no icon container / smaller height)
+                    val titleOnly = child.findViewById<View>(android.R.id.summary) == null &&
+                        child.findViewById<View>(android.R.id.widget_frame) == null
+                    if (titleOnly) continue
+                    rect.set(
+                        child.left.toFloat(),
+                        child.top.toFloat(),
+                        child.right.toFloat(),
+                        child.bottom.toFloat()
+                    )
+                    c.drawRoundRect(rect, cornerRadius, cornerRadius, cardPaint)
+                }
+            }
+        })
+
         // add bottom padding to the list, to ensure that the last item is not overlapped by the system bars
         listView.onSystemInsets { v, systemInsets ->
-            v.updatePadding(bottom = v.paddingBottom + systemInsets.bottom)
+            v.updatePadding(bottom = vPad + systemInsets.bottom)
         }
     }
 

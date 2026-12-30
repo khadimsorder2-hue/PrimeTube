@@ -11,7 +11,6 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaItem.SubtitleConfiguration
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
-import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
@@ -145,8 +144,27 @@ open class OnlinePlayerService : AbstractPlayerService() {
                     bufferStuckSince = System.currentTimeMillis()
                     when {
                         bufferRecoveries <= 2 -> {
-                            // light recovery: re-buffer at the current position
-                            toastFromMainThread(getString(R.string.prime_buffer_recover))
+                            // PrimeTube: low-internet auto quality step-down on buffering stall
+                            // (unless user manually locked a specific resolution)
+                            if (primeRequestedQualityHeight == null && !isAudioOnlyPlayer) {
+                                val currentH = p.videoSize.height
+                                val targetH = when {
+                                    bufferRecoveries == 1 && currentH > 480 -> 480
+                                    bufferRecoveries == 2 && currentH > 360 -> 360
+                                    else -> null
+                                }
+                                if (targetH != null) {
+                                    trackSelector?.updateParameters {
+                                        setMinVideoSize(Int.MIN_VALUE, 0)
+                                        setMaxVideoSize(Int.MAX_VALUE, targetH)
+                                    }
+                                    toastFromMainThread(getString(R.string.prime_low_net_quality_step, targetH))
+                                } else {
+                                    toastFromMainThread(getString(R.string.prime_buffer_recover))
+                                }
+                            } else {
+                                toastFromMainThread(getString(R.string.prime_buffer_recover))
+                            }
                             p.seekTo(p.currentPosition)
                             p.prepare()
                             p.play()
@@ -700,7 +718,7 @@ open class OnlinePlayerService : AbstractPlayerService() {
                 streams.videoPlaybackUstreamerConfig != null -> {
                 val sabrMediaSourceFactory = SabrMediaSource.Factory(
                     SabrManifest(videoId, streams)
-                )
+                ).setLoadErrorHandlingPolicy(PlayerHelper.createLoadErrorHandlingPolicy())
                 val mediaItem = createMediaItem(
                     streams.serverAbrStreamingUrl.toUri(),
                     "application/vnd.yt-ump",
@@ -722,7 +740,7 @@ open class OnlinePlayerService : AbstractPlayerService() {
                         )
                     }
                     val progressiveMediaSourceFactory = ProgressiveMediaSource.Factory(
-                        DefaultDataSource.Factory(this), extractorsFactory
+                        PlayerHelper.createDataSourceFactory(this), extractorsFactory
                     ).setLoadOnlySelectedTracks(true)
                     try {
                         // `enableLazyLoadingWithSingleTrack` is private
@@ -758,8 +776,9 @@ open class OnlinePlayerService : AbstractPlayerService() {
             // fallback when no HLS URL is available. Previously live streams always used
             // DASH, which frequently failed (403/blocked manifest URLs).
             streams.isLive && streams.hls != null -> {
-                val hlsMediaSourceFactory = HlsMediaSource.Factory(DefaultDataSource.Factory(this))
+                val hlsMediaSourceFactory = HlsMediaSource.Factory(PlayerHelper.createDataSourceFactory(this))
                     .setPlaylistParserFactory(YoutubeHlsPlaylistParser.Factory())
+                    .setLoadErrorHandlingPolicy(PlayerHelper.createLoadErrorHandlingPolicy())
 
                 val mediaItem = createMediaItem(
                     ProxyHelper.rewriteUrlUsingProxyPreference(streams.hls).toUri(),
@@ -801,8 +820,9 @@ open class OnlinePlayerService : AbstractPlayerService() {
             }
             // HLS as last fallback
             streams.hls != null -> {
-                val hlsMediaSourceFactory = HlsMediaSource.Factory(DefaultDataSource.Factory(this))
+                val hlsMediaSourceFactory = HlsMediaSource.Factory(PlayerHelper.createDataSourceFactory(this))
                     .setPlaylistParserFactory(YoutubeHlsPlaylistParser.Factory())
+                    .setLoadErrorHandlingPolicy(PlayerHelper.createLoadErrorHandlingPolicy())
 
                 val mediaItem = createMediaItem(
                     ProxyHelper.rewriteUrlUsingProxyPreference(streams.hls).toUri(),
@@ -852,11 +872,11 @@ open class OnlinePlayerService : AbstractPlayerService() {
 }
 
 /** PrimeTube: how many times a playback error triggers a full stream re-fetch. */
-private const val SOURCE_ERROR_MAX_RETRIES = 2
+private const val SOURCE_ERROR_MAX_RETRIES = 4
 
 /** PrimeTube: how many rounds the stream-info fetch itself retries (primary + alternative source per round). */
 private const val PRIME_FETCH_ATTEMPTS = 3
 
-/** PrimeTube: buffering watchdog tuning - 15s stuck, checked every 2s. */
-private const val BUFFER_STUCK_MS = 15_000L
+/** PrimeTube: faster low-internet buffering watchdog - 8.5s stuck, checked every 2s. */
+private const val BUFFER_STUCK_MS = 8_500L
 private const val BUFFER_WATCHDOG_TICK_MS = 2_000L

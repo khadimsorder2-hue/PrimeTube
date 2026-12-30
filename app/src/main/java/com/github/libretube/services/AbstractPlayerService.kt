@@ -49,7 +49,10 @@ import com.github.libretube.extensions.parcelableExtra
 import com.github.libretube.extensions.seekBy
 import com.github.libretube.extensions.toastFromMainThread
 import com.github.libretube.extensions.updateParameters
+import android.media.audiofx.LoudnessEnhancer
+import com.github.libretube.constants.PreferenceKeys
 import com.github.libretube.helpers.PlayerHelper
+import com.github.libretube.helpers.PreferenceHelper
 import com.github.libretube.helpers.PlayerHelper.getCurrentSegment
 import com.github.libretube.ui.activities.MainActivity
 import com.github.libretube.util.DefaultTrackSelectorWithAudioQualitySupport
@@ -112,6 +115,10 @@ abstract class AbstractPlayerService : MediaLibraryService(), MediaLibrarySessio
     @Volatile
     protected var isPrimeRecovering = false
 
+    /** PrimeTube: native Android LoudnessEnhancer for boosting quiet YouTube videos (0..15 dB). */
+    private var loudnessEnhancer: LoudnessEnhancer? = null
+    private var loudnessSessionId: Int = C.AUDIO_SESSION_ID_UNSET
+
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             super.onIsPlayingChanged(isPlaying)
@@ -141,6 +148,7 @@ abstract class AbstractPlayerService : MediaLibraryService(), MediaLibrarySessio
 
                 Player.STATE_READY -> {
                     isTransitioning = false
+                    applyVolumeBoost(PreferenceHelper.getInt(PreferenceKeys.VOLUME_BOOST_DB, 0))
                 }
             }
         }
@@ -183,6 +191,10 @@ abstract class AbstractPlayerService : MediaLibraryService(), MediaLibrarySessio
         when {
             args.containsKey(PlayerCommand.SKIP_SILENCE.name) -> exoPlayer?.skipSilenceEnabled =
                 args.getBoolean(PlayerCommand.SKIP_SILENCE.name)
+
+            args.containsKey(PlayerCommand.SET_VOLUME_BOOST.name) -> {
+                applyVolumeBoost(args.getInt(PlayerCommand.SET_VOLUME_BOOST.name, 0))
+            }
 
             args.containsKey(PlayerCommand.SET_VIDEO_TRACK_TYPE_DISABLED.name) -> trackSelector?.updateParameters {
                 setTrackTypeDisabled(
@@ -691,6 +703,26 @@ abstract class AbstractPlayerService : MediaLibraryService(), MediaLibrarySessio
         return super.onMediaButtonEvent(session, controllerInfo, intent)
     }
 
+    /** PrimeTube: safely apply 0..15 dB LoudnessEnhancer gain on the active ExoPlayer audio session. */
+    private fun applyVolumeBoost(boostDb: Int) {
+        val clamped = boostDb.coerceIn(0, 15)
+        val sessionId = exoPlayer?.audioSessionId ?: C.AUDIO_SESSION_ID_UNSET
+        if (sessionId == C.AUDIO_SESSION_ID_UNSET || sessionId == 0) return
+        runCatching {
+            if (clamped == 0) {
+                loudnessEnhancer?.enabled = false
+                return
+            }
+            if (loudnessEnhancer == null || loudnessSessionId != sessionId) {
+                loudnessEnhancer?.release()
+                loudnessEnhancer = LoudnessEnhancer(sessionId)
+                loudnessSessionId = sessionId
+            }
+            loudnessEnhancer?.setTargetGain(clamped * 100)
+            loudnessEnhancer?.enabled = true
+        }
+    }
+
     override fun onDestroy() {
         // wait for a short time before killing the mediaSession
         // as the playerController must be released before we finish the session
@@ -706,6 +738,11 @@ abstract class AbstractPlayerService : MediaLibraryService(), MediaLibrarySessio
             unregisterForegroundActionReceiver()
 
             handler.removeCallbacksAndMessages(null)
+
+            runCatching {
+                loudnessEnhancer?.release()
+                loudnessEnhancer = null
+            }
 
             runCatching {
                 exoPlayer?.stop()

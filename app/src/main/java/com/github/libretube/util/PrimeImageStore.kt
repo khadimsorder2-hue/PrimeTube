@@ -65,7 +65,10 @@ object PrimeImageStore {
             runCatching {
                 val target = fileFor(context, url)
                 if (target.isFile) return@runCatching
-                val tmp = File(target.parentFile, "${target.name}.${System.nanoTime()}.tmp")
+                // PrimeTube: ensure cache directory exists before creating temp file
+                val parent = target.parentFile ?: return@runCatching
+                if (!parent.exists() && !parent.mkdirs() && !parent.isDirectory) return@runCatching
+                val tmp = File(parent, "${target.name}.${System.nanoTime()}.tmp")
                 tmp.writeBytes(bytes)
                 if (!tmp.renameTo(target)) tmp.delete()
             }
@@ -82,7 +85,9 @@ object PrimeImageStore {
     }
 
     private fun prune(context: Context, maxBytes: Long) {
-        val files = cacheDir(context).listFiles()?.filter { it.isFile } ?: return
+        val dir = cacheDir(context)
+        if (!dir.isDirectory) return
+        val files = dir.listFiles()?.filter { it.isFile } ?: return
         var total = files.sumOf { it.length() }
         if (total <= maxBytes) return
 
@@ -107,21 +112,29 @@ object PrimeImageStore {
             val response = chain.proceed(chain.request())
 
             runCatching {
+                if (!response.isSuccessful) return@runCatching
                 val request = chain.request()
                 if (request.method != "GET") return@runCatching
 
                 val url = request.url.toString()
                 if (!url.startsWith("http")) return@runCatching
 
+                // PrimeTube: avoid peeking/allocating bytes when already cached on disk
+                if (isCached(appContext, url)) return@runCatching
+
                 val contentType = response.header("Content-Type") ?: return@runCatching
-                if (!contentType.startsWith("image/")) return@runCatching
+                if (!contentType.startsWith("image/", ignoreCase = true)) return@runCatching
 
-                val length = response.body?.contentLength() ?: return@runCatching
-                if (length <= 0L || length > MAX_TEE_BYTES) return@runCatching
+                val length = response.body?.contentLength() ?: -1L
+                // PrimeTube: allow unknown (-1) chunked/HTTP2 lengths up to MAX_TEE_BYTES
+                if (length == 0L || length > MAX_TEE_BYTES) return@runCatching
 
-                val peeked = response.peekBody(length)
+                val peekLimit = if (length > 0L) length else MAX_TEE_BYTES
+                val peeked = response.peekBody(peekLimit)
                 val bytes = peeked.bytes()
-                if (bytes.isNotEmpty()) store(appContext, url, bytes)
+                if (bytes.isNotEmpty() && bytes.size <= MAX_TEE_BYTES) {
+                    store(appContext, url, bytes)
+                }
             }
 
             return response

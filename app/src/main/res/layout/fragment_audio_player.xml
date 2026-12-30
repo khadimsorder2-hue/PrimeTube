@@ -68,7 +68,7 @@
                 android:layout_marginVertical="10dp"
                 android:adjustViewBounds="true"
                 android:scaleType="fitCenter"
-                app:shapeAppearanceOverlay="@style/ShapeAppearance.Material3.Corner.Small"
+                app:shapeAppearanceOverlay="@style/ShapeAppearance.Material3.Corner.Large"
                 tools:src="@tools:sample/backgrounds/scenic" />
 
             <LinearLayout
@@ -294,6 +294,38 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     app:icon="@drawable/ic_sleep" />
+
+                <!-- PrimeTube: 1-tap Like / Heart song to PrimeMusicLibrary -->
+                <com.google.android.material.button.MaterialButton
+                    style="?materialIconButtonOutlinedStyle"
+                    android:id="@+id/like_song"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    app:icon="@drawable/ic_hearted" />
+
+                <!-- PrimeTube: SimpMusic-style LRCLIB lyrics viewer -->
+                <com.google.android.material.button.MaterialButton
+                    style="?materialIconButtonOutlinedStyle"
+                    android:id="@+id/open_lyrics"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    app:icon="@drawable/ic_lyrics" />
+
+                <!-- PrimeTube: 1-tap high-quality audio download to user's folder -->
+                <com.google.android.material.button.MaterialButton
+                    style="?materialIconButtonOutlinedStyle"
+                    android:id="@+id/download_audio"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    app:icon="@drawable/ic_download_filled" />
+
+                <!-- PrimeTube: Metrolist/InnerTune-style Audio Tools (Skip Silence & System EQ) -->
+                <com.google.android.material.button.MaterialButton
+                    style="?materialIconButtonOutlinedStyle"
+                    android:id="@+id/audio_effects"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    app:icon="@drawable/ic_equalizer" />
 
                 <com.google.android.material.button.MaterialButton
                     style="?materialIconButtonOutlinedStyle"

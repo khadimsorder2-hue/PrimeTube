@@ -2,12 +2,13 @@ package com.github.libretube.util
 
 import android.content.Context
 import android.content.Intent
-
 import androidx.core.content.FileProvider
 import com.github.libretube.BuildConfig
 import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -25,8 +26,9 @@ object PrimeUpdater {
     private const val RELEASE_API =
         "https://api.github.com/repos/khadimsorder2-hue/PrimeTube/releases/latest"
 
-    /** PrimeTube: release tags look like "v32.1-build18". */
-    private val BUILD_NUMBER = Regex("build(\\d+)")
+    /** PrimeTube: release tags look like "v32.2-build31" or "32.1-dev-30". */
+    private val SEMVER_REGEX = Regex("(\\d+)\\.(\\d+)(?:\\.(\\d+))?")
+    private val BUILD_NUMBER = Regex("(?:build|dev-)(\\d+)")
 
     private val checkClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -84,27 +86,48 @@ object PrimeUpdater {
     }
 
     /**
-     * True when [latestTag] is a newer build than [currentVersion]
-     * ("32.1-build17" vs "v32.1-build18"). Anything without a build number
-     * (local/dev builds) is treated as older than the latest release.
+     * True when [latestTag] is newer than [currentVersion].
+     * Compares semantic version (major.minor.patch) first, then build number
+     * so "v32.2-build1" is properly recognized as newer than "32.1-build30".
      */
     fun isNewer(currentVersion: String, latestTag: String): Boolean {
         if (latestTag.isBlank()) return false
-        val latest = latestTag.removePrefix("v")
-        if (latest == currentVersion) return false
+        val latest = latestTag.trim().removePrefix("v")
+        val current = currentVersion.trim().removePrefix("v")
+        if (latest == current) return false
+
+        val latestVer = parseSemver(latest)
+        val currentVer = parseSemver(current)
+        if (latestVer != null && currentVer != null) {
+            for (i in 0..2) {
+                if (latestVer[i] != currentVer[i]) return latestVer[i] > currentVer[i]
+            }
+        }
+
         val latestBuild = BUILD_NUMBER.find(latest)?.groupValues?.get(1)?.toIntOrNull()
-            ?: return latest != currentVersion
-        val currentBuild = BUILD_NUMBER.find(currentVersion)?.groupValues?.get(1)?.toIntOrNull()
-            ?: return true
-        return latestBuild > currentBuild
+        val currentBuild = BUILD_NUMBER.find(current)?.groupValues?.get(1)?.toIntOrNull()
+        if (latestBuild != null && currentBuild != null) {
+            return latestBuild > currentBuild
+        }
+        if (latestBuild != null && currentBuild == null) return true
+        return latest != current
+    }
+
+    private fun parseSemver(version: String): IntArray? {
+        val m = SEMVER_REGEX.find(version) ?: return null
+        return intArrayOf(
+            m.groupValues[1].toIntOrNull() ?: 0,
+            m.groupValues[2].toIntOrNull() ?: 0,
+            m.groupValues[3].toIntOrNull() ?: 0
+        )
     }
 
     /** PrimeTube: the version this app was built as (injected by CI). */
     fun currentVersion(): String = BuildConfig.VERSION_NAME
 
     /**
-     * Downloads the APK into the app's private external dir (blocking - call
-     * from IO). Returns the ready-to-install file.
+     * Downloads the APK into the app's private external dir (cancellable, atomic).
+     * Returns the ready-to-install file.
      */
     suspend fun downloadApk(
         context: Context,
@@ -112,41 +135,53 @@ object PrimeUpdater {
         onProgress: (Int) -> Unit
     ): File = withContext(Dispatchers.IO) {
         val dir = context.getExternalFilesDir("prime_update") ?: context.cacheDir
-        val file = File(dir, "PrimeTube-update.apk")
-        file.parentFile?.mkdirs()
-        file.delete()
+        dir.mkdirs()
+        val tmpFile = File(dir, "PrimeTube-update.apk.tmp")
+        val finalFile = File(dir, "PrimeTube-update.apk")
+        tmpFile.delete()
+        finalFile.delete()
 
         val request = Request.Builder()
             .url(url)
             .header("User-Agent", "PrimeTube-Updater")
             .build()
-        downloadClient.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) {
-                throw IllegalStateException("APK download failed: HTTP ${response.code}")
-            }
-            val total = response.body?.contentLength() ?: -1L
-            response.body!!.byteStream().use { input ->
-                file.outputStream().use { output ->
-                    val buffer = ByteArray(8192)
-                    var read: Int
-                    var done = 0L
-                    var lastPercent = -1
-                    while (input.read(buffer).also { read = it } != -1) {
-                        output.write(buffer, 0, read)
-                        done += read
-                        if (total > 0) {
-                            val percent = (done * 100 / total).toInt()
-                            if (percent != lastPercent) {
-                                lastPercent = percent
-                                onProgress(percent.coerceIn(0, 100))
+        try {
+            downloadClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    throw IllegalStateException("APK download failed: HTTP ${response.code}")
+                }
+                val total = response.body?.contentLength() ?: -1L
+                response.body!!.byteStream().use { input ->
+                    tmpFile.outputStream().use { output ->
+                        val buffer = ByteArray(16384)
+                        var read: Int
+                        var done = 0L
+                        var lastPercent = -1
+                        while (input.read(buffer).also { read = it } != -1) {
+                            currentCoroutineContext().ensureActive()
+                            output.write(buffer, 0, read)
+                            done += read
+                            if (total > 0) {
+                                val percent = (done * 100 / total).toInt()
+                                if (percent != lastPercent) {
+                                    lastPercent = percent
+                                    onProgress(percent.coerceIn(0, 100))
+                                }
                             }
                         }
+                        output.flush()
                     }
-                    output.flush()
                 }
             }
+            if (!tmpFile.renameTo(finalFile)) {
+                tmpFile.copyTo(finalFile, overwrite = true)
+                tmpFile.delete()
+            }
+            finalFile
+        } catch (t: Throwable) {
+            tmpFile.delete()
+            throw t
         }
-        file
     }
 
     /**

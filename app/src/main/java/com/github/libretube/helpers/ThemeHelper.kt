@@ -53,7 +53,8 @@ object ThemeHelper {
             "purple" -> R.style.Theme_Purple
             "monochrome" -> R.style.Theme_Monochrome
             "violet" -> R.style.Theme_Violet
-            else -> throw IllegalArgumentException()
+            // PrimeTube: never crash on unknown/restored accent values
+            else -> R.style.Theme_Red
         }
     }
 
@@ -109,9 +110,10 @@ object ThemeHelper {
      * Get the styled app name
      */
     fun getStyledAppName(context: Context): Spanned {
-        val colorPrimary = getThemeColor(context, androidx.appcompat.R.attr.colorPrimaryDark)
+        // PrimeTube: use vibrant colorPrimary for crisp contrast in both Light and Dark themes
+        val colorPrimary = getThemeColor(context, androidx.appcompat.R.attr.colorPrimary)
         val hexColor = "#%06X".format(0xFFFFFF and colorPrimary)
-        return "Prime<span  style='color:$hexColor';>Tube</span>"
+        return "<b>Prime<font color=\"$hexColor\">Tube</font></b>"
             .parseAsHtml(HtmlCompat.FROM_HTML_MODE_COMPACT)
     }
 

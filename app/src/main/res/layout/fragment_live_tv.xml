@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- PrimeTube: Live TV tab - IPTV playlist channels in a numbered 3-per-row grid,
-     with a premium header (title + playlist source manager) -->
+<!-- PrimeTube: Live TV tab - IPTV playlist channels in a borderless 3-per-row grid,
+     with active source subtitle, channel health checker, instant search, and filter chips -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
@@ -9,7 +9,7 @@
     android:background="?android:colorBackground"
     android:orientation="vertical">
 
-    <!-- PrimeTube: header with title + source (playlist) manager button -->
+    <!-- PrimeTube: header with title, active source/count subtitle, health check, and source manager -->
     <LinearLayout
         android:id="@+id/liveHeader"
         android:layout_width="match_parent"
@@ -17,28 +17,55 @@
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingStart="16dp"
-        android:paddingEnd="10dp"
         android:paddingTop="10dp"
+        android:paddingEnd="10dp"
         android:paddingBottom="6dp">
 
         <ImageView
-            android:layout_width="22dp"
-            android:layout_height="22dp"
+            android:layout_width="24dp"
+            android:layout_height="24dp"
             android:contentDescription="@string/prime_live_tv"
             android:src="@drawable/ic_nav_live"
-            app:tint="@color/red_md_theme_light_primary" />
+            app:tint="?attr/colorPrimary" />
 
-        <TextView
+        <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="10dp"
+            android:layout_marginStart="12dp"
             android:layout_weight="1"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:text="@string/prime_live_tv"
-            android:textColor="?android:attr/textColorPrimary"
-            android:textSize="18sp"
-            android:textStyle="bold" />
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="@string/prime_live_tv"
+                android:textColor="?android:attr/textColorPrimary"
+                android:textSize="19sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/liveSourceSubtitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="?android:attr/textColorSecondary"
+                android:textSize="12sp"
+                android:visibility="gone"
+                tools:text="Default playlist · 84 channels"
+                tools:visibility="visible" />
+        </LinearLayout>
+
+        <ImageButton
+            android:id="@+id/liveHealthBtn"
+            android:layout_width="42dp"
+            android:layout_height="42dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/prime_health_check"
+            android:src="@drawable/ic_health_check"
+            app:tint="?android:attr/textColorPrimary" />
 
         <ImageButton
             android:id="@+id/liveSourcesBtn"
@@ -50,23 +77,154 @@
             app:tint="?android:attr/textColorPrimary" />
     </LinearLayout>
 
-    <!-- PrimeTube: category filter chips (All + the channel groups of the playlist) -->
+    <!-- PrimeTube: instant channel search pill -->
+    <LinearLayout
+        android:id="@+id/liveSearchContainer"
+        android:layout_width="match_parent"
+        android:layout_height="42dp"
+        android:layout_marginHorizontal="14dp"
+        android:layout_marginTop="2dp"
+        android:layout_marginBottom="6dp"
+        android:background="@drawable/prime_search_pill_bg"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="14dp"
+        android:paddingEnd="6dp">
+
+        <ImageView
+            android:layout_width="18dp"
+            android:layout_height="18dp"
+            android:alpha="0.7"
+            android:importantForAccessibility="no"
+            android:src="@drawable/ic_search"
+            app:tint="?android:attr/textColorSecondary" />
+
+        <EditText
+            android:id="@+id/liveSearchInput"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginStart="10dp"
+            android:layout_weight="1"
+            android:background="@android:color/transparent"
+            android:hint="@string/prime_live_search_hint"
+            android:imeOptions="actionSearch"
+            android:inputType="text"
+            android:maxLines="1"
+            android:textColor="?android:attr/textColorPrimary"
+            android:textColorHint="?android:attr/textColorSecondary"
+            android:textSize="14sp" />
+
+        <ImageButton
+            android:id="@+id/liveSearchClear"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/prime_close"
+            android:padding="7dp"
+            android:src="@drawable/ic_close"
+            android:visibility="gone"
+            app:tint="?android:attr/textColorSecondary"
+            tools:visibility="visible" />
+    </LinearLayout>
+
+    <!-- PrimeTube: collapsible Material 3 tonal channel health check progress banner -->
+    <com.google.android.material.card.MaterialCardView
+        android:id="@+id/liveHealthBanner"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="14dp"
+        android:layout_marginBottom="6dp"
+        android:visibility="gone"
+        app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
+        app:cardCornerRadius="16dp"
+        app:cardElevation="0dp"
+        app:strokeWidth="0dp"
+        tools:visibility="visible">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingHorizontal="14dp"
+            android:paddingVertical="10dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/liveHealthText"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textColor="?android:attr/textColorPrimary"
+                    android:textSize="12.5sp"
+                    android:textStyle="bold"
+                    tools:text="Checking 24/84 · 19 working · 5 offline" />
+
+                <ImageButton
+                    android:id="@+id/liveHealthCancel"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/prime_close"
+                    android:padding="5dp"
+                    android:src="@drawable/ic_close"
+                    app:tint="?android:attr/textColorSecondary" />
+            </LinearLayout>
+
+            <ProgressBar
+                android:id="@+id/liveHealthProgress"
+                style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="match_parent"
+                android:layout_height="5dp"
+                android:layout_marginTop="6dp"
+                android:indeterminate="false"
+                android:progressDrawable="@drawable/prime_progress_horizontal" />
+        </LinearLayout>
+    </com.google.android.material.card.MaterialCardView>
+
+    <!-- PrimeTube: Working-only toggle + category filter chips -->
     <HorizontalScrollView
         android:id="@+id/liveCategoriesScroll"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:clipToPadding="false"
+        android:paddingBottom="4dp"
         android:scrollbars="none"
-        android:visibility="gone">
+        android:visibility="gone"
+        tools:visibility="visible">
 
-        <com.google.android.material.chip.ChipGroup
-            android:id="@+id/liveCategories"
+        <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:paddingStart="12dp"
-            android:paddingEnd="12dp"
-            app:chipSpacingHorizontal="8dp"
-            app:selectionRequired="true"
-            app:singleSelection="true" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="14dp"
+            android:paddingEnd="14dp">
+
+            <com.google.android.material.chip.Chip
+                android:id="@+id/liveWorkingOnlyChip"
+                style="@style/Widget.Material3.Chip.Filter"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="8dp"
+                android:checkable="true"
+                android:text="@string/prime_health_working_only"
+                app:chipCornerRadius="100dp" />
+
+            <com.google.android.material.chip.ChipGroup
+                android:id="@+id/liveCategories"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                app:chipSpacingHorizontal="8dp"
+                app:selectionRequired="true"
+                app:singleSelection="true" />
+        </LinearLayout>
     </HorizontalScrollView>
 
     <androidx.swiperefreshlayout.widget.SwipeRefreshLayout
@@ -84,9 +242,9 @@
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:clipToPadding="false"
-                android:paddingHorizontal="8dp"
+                android:paddingHorizontal="10dp"
                 android:paddingTop="4dp"
-                android:paddingBottom="16dp"
+                android:paddingBottom="20dp"
                 android:visibility="gone"
                 tools:visibility="visible" />
 
@@ -104,14 +262,16 @@
                 android:layout_gravity="center"
                 android:gravity="center"
                 android:orientation="vertical"
+                android:padding="24dp"
                 android:visibility="gone">
 
                 <ImageView
-                    android:layout_width="80dp"
-                    android:layout_height="80dp"
-                    android:alpha="0.5"
+                    android:layout_width="72dp"
+                    android:layout_height="72dp"
+                    android:alpha="0.55"
                     android:contentDescription="@string/prime_live_tv"
-                    android:src="@drawable/ic_nav_live" />
+                    android:src="@drawable/ic_nav_live"
+                    app:tint="?attr/colorPrimary" />
 
                 <TextView
                     android:id="@+id/liveErrorText"
@@ -128,8 +288,10 @@
                     android:id="@+id/liveRetry"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:text="@string/retry" />
+                    android:layout_marginTop="14dp"
+                    android:minWidth="140dp"
+                    android:text="@string/retry"
+                    app:cornerRadius="24dp" />
             </LinearLayout>
         </FrameLayout>
     </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>

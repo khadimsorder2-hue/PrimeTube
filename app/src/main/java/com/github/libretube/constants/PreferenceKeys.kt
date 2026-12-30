@@ -158,4 +158,5 @@ object PreferenceKeys {
     // use the helper methods at PreferenceHelper to access these
     const val LAST_USER_SEEN_FEED_TIME = "last_watched_feed_time"
     const val LAST_REFRESHED_FEED_TIME = "last_refreshed_feed_time"
+    const val VOLUME_BOOST_DB = "prime_volume_boost_db"
 }

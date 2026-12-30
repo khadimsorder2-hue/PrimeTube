@@ -2,4 +2,5 @@
 <resources>
     <!-- PrimeTube: YouTube brand red for launcher icon and splash screen -->
     <color name="yt_launcher_red">#FF0000</color>
+    <color name="prime_splash_obsidian">#030610</color>
 </resources>

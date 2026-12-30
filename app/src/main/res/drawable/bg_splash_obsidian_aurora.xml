@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- PrimeTube: signature Obsidian-Aurora splash gradient matching user's flagship app suite -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <gradient
+        android:angle="315"
+        android:centerColor="#070E22"
+        android:endColor="#0A142C"
+        android:startColor="#030610"
+        android:type="linear" />
+</shape>

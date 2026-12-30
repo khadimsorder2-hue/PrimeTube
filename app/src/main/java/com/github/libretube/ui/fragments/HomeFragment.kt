@@ -23,14 +23,12 @@ import com.google.android.material.snackbar.Snackbar
 /**
  * PrimeTube: YouTube-app-like home built from the user's usage.
  *
- * A pinned filter chip row switches the feed in place:
- * - "All" mixes the personalized recommendations with the newest videos of subscribed
- *   channels, like on YouTube.
- * - "Recommended" only shows usage-based recommendations (videos related to what the
- *   user watched recently).
+ * A pinned pill filter chip row switches the feed in place:
+ * - "All" mixes personalized recommendations with the newest videos of subscribed channels.
+ * - "Recommended" shows usage-based recommendations related to what the user watched recently.
+ * - "Subscriptions" shows only the latest videos from subscribed channels.
  *
  * Unfinished videos live in their own "Continue watching" tab in the bottom navigation.
- * No trending feed is used anywhere on the home screen.
  */
 class HomeFragment : Fragment(R.layout.fragment_home) {
     private var _binding: FragmentHomeBinding? = null
@@ -94,6 +92,8 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
     }
 
     override fun onDestroyView() {
+        // PrimeTube: detach adapter before clearing binding so RecyclerView views are not leaked
+        _binding?.trendingRV?.adapter = null
         super.onDestroyView()
         _binding = null
     }
@@ -105,10 +105,12 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
         val mode = PreferenceHelper.getString(PreferenceKeys.HOME_SELECTED_CHIP, MODE_ALL)
         currentMode = when (mode) {
             MODE_RECOMMENDED -> MODE_RECOMMENDED
+            MODE_SUBSCRIPTIONS -> MODE_SUBSCRIPTIONS
             else -> MODE_ALL
         }
         val chipId = when (currentMode) {
             MODE_RECOMMENDED -> R.id.chip_recommended
+            MODE_SUBSCRIPTIONS -> R.id.chip_subscriptions
             else -> R.id.chip_all
         }
         binding.homeChips.check(chipId)
@@ -117,6 +119,7 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
     private fun selectChip(checkedId: Int) {
         currentMode = when (checkedId) {
             R.id.chip_recommended -> MODE_RECOMMENDED
+            R.id.chip_subscriptions -> MODE_SUBSCRIPTIONS
             else -> MODE_ALL
         }
         PreferenceHelper.putString(PreferenceKeys.HOME_SELECTED_CHIP, currentMode)
@@ -125,8 +128,10 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
 
     private fun fetchHomeFeed(forceRefresh: Boolean = false) {
         binding.nothingHere.isGone = true
+        val ctx = context ?: return
 
         homeViewModel.loadHomeFeed(
+            context = ctx.applicationContext,
             subscriptionsViewModel = subscriptionsViewModel,
             forceRefresh = forceRefresh,
             onUnusualLoadTime = ::showChangeInstanceSnackBar
@@ -142,10 +147,20 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
 
         val list = when (currentMode) {
             MODE_ALL -> mixFeeds(recommended, feed)
+            MODE_SUBSCRIPTIONS -> feed
             else -> recommended
         }
 
-        binding.homeEmpty.isVisible = list.isEmpty() && homeViewModel.isLoading.value != true
+        val isEmpty = list.isEmpty() && homeViewModel.isLoading.value != true
+        binding.homeEmpty.isVisible = isEmpty
+        if (isEmpty) {
+            binding.homeEmpty.setText(
+                when (currentMode) {
+                    MODE_RECOMMENDED -> R.string.home_recommended_empty
+                    else -> R.string.emptyList
+                }
+            )
+        }
         binding.trendingRV.isGone = list.isEmpty()
         feedAdapter.submitList(list)
     }
@@ -189,9 +204,10 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
     }
 
     private fun showLoading() {
-        binding.progress.isVisible = !binding.refresh.isRefreshing
+        val hasCached = homeViewModel.loadedSuccessfully.value == true
+        binding.progress.isVisible = !binding.refresh.isRefreshing && !hasCached
         binding.nothingHere.isVisible = false
-        binding.homeContent.alpha = 0.3f
+        binding.homeContent.alpha = if (hasCached) 1.0f else 0.3f
     }
 
     private fun hideLoading() {
@@ -240,7 +256,8 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
     companion object {
         private const val MODE_ALL = "all"
         private const val MODE_RECOMMENDED = "recommended"
-        private const val MAX_MIXED_ITEMS = 60
-        private const val RECOMMENDATIONS_PER_SUBSCRIBED_VIDEO = 2
+        private const val MODE_SUBSCRIPTIONS = "subscriptions"
+        private const val RECOMMENDATIONS_PER_SUBSCRIBED_VIDEO = 3
+        private const val MAX_MIXED_ITEMS = 80
     }
 }

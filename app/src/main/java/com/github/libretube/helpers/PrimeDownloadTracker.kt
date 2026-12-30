@@ -1,5 +1,7 @@
 package com.github.libretube.helpers
 
+import android.os.Handler
+import android.os.Looper
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -40,7 +42,15 @@ object PrimeDownloadTracker {
     // several times per second and the queue UI does not need every single one
     private val lastProgressEmitMs = ConcurrentHashMap<String, Long>()
 
+    // PrimeTube: process-scoped cleanup handler so terminal rows still auto-clear
+    // even after StorageDownloadService calls stopSelf() and cancels its scope
+    private val cleanupHandler = Handler(Looper.getMainLooper())
+    private val pendingCleanups = ConcurrentHashMap<String, Runnable>()
+
     fun upsert(download: PrimeActiveDownload) {
+        if (download.state == PrimeDownloadState.QUEUED || download.state == PrimeDownloadState.DOWNLOADING) {
+            pendingCleanups.remove(download.key)?.let { cleanupHandler.removeCallbacks(it) }
+        }
         _downloads.update { list ->
             val index = list.indexOfFirst { it.key == download.key }
             if (index >= 0) {
@@ -49,6 +59,17 @@ object PrimeDownloadTracker {
                 list + download
             }
         }
+    }
+
+    /** Schedule automatic removal of a completed/failed row safely outside service scope. */
+    fun scheduleAutoRemove(key: String, delayMs: Long) {
+        pendingCleanups.remove(key)?.let { cleanupHandler.removeCallbacks(it) }
+        val runnable = Runnable {
+            pendingCleanups.remove(key)
+            remove(key)
+        }
+        pendingCleanups[key] = runnable
+        cleanupHandler.postDelayed(runnable, delayMs)
     }
 
     fun updateProgress(key: String, readBytes: Long, totalBytes: Long, speedBytesPerSec: Long) {
@@ -73,6 +94,7 @@ object PrimeDownloadTracker {
     }
 
     fun remove(key: String) {
+        pendingCleanups.remove(key)?.let { cleanupHandler.removeCallbacks(it) }
         lastProgressEmitMs.remove(key)
         _downloads.update { list -> list.filterNot { it.key == key } }
     }

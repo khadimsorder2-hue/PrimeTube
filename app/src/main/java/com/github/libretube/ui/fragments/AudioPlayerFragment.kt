@@ -40,7 +40,18 @@ import com.github.libretube.extensions.updateIfChanged
 import com.github.libretube.helpers.AudioHelper
 import com.github.libretube.helpers.BackgroundHelper
 import com.github.libretube.helpers.ClipboardHelper
+import android.graphics.Bitmap
+import android.graphics.drawable.GradientDrawable
+import androidx.core.graphics.ColorUtils
 import com.github.libretube.helpers.ImageHelper
+import android.content.Intent
+import android.media.audiofx.AudioEffect
+import com.github.libretube.constants.PreferenceKeys
+import com.github.libretube.helpers.PreferenceHelper
+import com.github.libretube.helpers.PrimeMusicLibrary
+import com.github.libretube.ui.sheets.SyncedLyricsSheet
+import com.github.libretube.services.StorageDownloadService
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.github.libretube.helpers.NavigationHelper
 import com.github.libretube.helpers.PlayerHelper
 import com.github.libretube.helpers.ThemeHelper
@@ -210,6 +221,33 @@ class AudioPlayerFragment : Fragment(R.layout.fragment_audio_player), AudioPlaye
 
         binding.sleepTimer.setOnClickListener {
             SleepTimerSheet().show(childFragmentManager)
+        }
+
+        binding.likeSong.setOnClickListener {
+            val ctx = context ?: return@setOnClickListener
+            val current = PlayingQueue.getCurrent() ?: return@setOnClickListener
+            val nowLiked = PrimeMusicLibrary.toggleLiked(ctx, current)
+            updateLikeButton()
+            Toast.makeText(
+                ctx,
+                if (nowLiked) R.string.prime_music_liked_added else R.string.prime_music_liked_removed,
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+
+        binding.openLyrics.setOnClickListener {
+            showLyricsDialog()
+        }
+
+        binding.downloadAudio.setOnClickListener {
+            val currentId = PlayingQueue.getCurrent()?.url?.toID() ?: return@setOnClickListener
+            val ctx = context ?: return@setOnClickListener
+            Toast.makeText(ctx, R.string.prime_saving_to_storage, Toast.LENGTH_SHORT).show()
+            StorageDownloadService.enqueue(ctx, currentId, audioOnly = true)
+        }
+
+        binding.audioEffects.setOnClickListener {
+            showAudioToolsDialog()
         }
 
         binding.openVideo.setOnClickListener {
@@ -388,6 +426,7 @@ class AudioPlayerFragment : Fragment(R.layout.fragment_audio_player), AudioPlaye
         }
 
         metadata.artworkUri?.let { updateThumbnailAsync(it) }
+        updateLikeButton()
 
         initializeSeekBar()
     }
@@ -416,6 +455,7 @@ class AudioPlayerFragment : Fragment(R.layout.fragment_audio_player), AudioPlaye
             binding.miniPlayerThumbnail.setImageBitmap(bitmap)
             binding.thumbnail.isVisible = true
             binding.progress.isGone = true
+            if (bitmap != null) applyArtworkBackdrop(bitmap)
         }
     }
 
@@ -472,6 +512,14 @@ class AudioPlayerFragment : Fragment(R.layout.fragment_audio_player), AudioPlaye
      * PrimeTube: reflect the current repeat mode on the audio player's
      * repeat button (icon + dimmed state for off)
      */
+    private fun updateLikeButton() {
+        val ctx = context ?: return
+        val b = _binding ?: return
+        val currentId = PlayingQueue.getCurrent()?.url?.toID().orEmpty()
+        val liked = currentId.isNotBlank() && PrimeMusicLibrary.isLiked(ctx, currentId)
+        b.likeSong.alpha = if (liked) 1f else 0.45f
+    }
+
     private fun updateRepeatButton() {
         val binding = _binding ?: return
         binding.repeatMode.alpha =
@@ -583,5 +631,101 @@ class AudioPlayerFragment : Fragment(R.layout.fragment_audio_player), AudioPlaye
                 chaptersModel.chapters
             )
         chaptersModel.currentChapterIndex.updateIfChanged(currentIndex ?: return)
+    }
+
+    /**
+     * PrimeTube: SimpMusic-style subtle artwork-tinted vertical gradient behind Now Playing.
+     * Samples a tiny downscaled bitmap directly on-device with zero extra dependencies.
+     */
+    private fun applyArtworkBackdrop(bitmap: Bitmap) {
+        val ctx = context ?: return
+        val b = _binding ?: return
+        val surfaceColor = ThemeHelper.getThemeColor(
+            ctx,
+            com.google.android.material.R.attr.colorSurfaceContainer
+        )
+        val sampled = runCatching {
+            val scaled = Bitmap.createScaledBitmap(bitmap, 16, 16, true)
+            var r = 0L
+            var g = 0L
+            var bl = 0L
+            var count = 0L
+            for (y in 2 until 14) {
+                for (x in 2 until 14) {
+                    val pixel = scaled.getPixel(x, y)
+                    r += Color.red(pixel)
+                    g += Color.green(pixel)
+                    bl += Color.blue(pixel)
+                    count++
+                }
+            }
+            if (scaled != bitmap) scaled.recycle()
+            if (count > 0) Color.rgb((r / count).toInt(), (g / count).toInt(), (bl / count).toInt())
+            else surfaceColor
+        }.getOrDefault(surfaceColor)
+
+        val topTint = ColorUtils.blendARGB(surfaceColor, sampled, 0.36f)
+        val midTint = ColorUtils.blendARGB(surfaceColor, sampled, 0.14f)
+        b.audioPlayerContainer.background = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(topTint, midTint, surfaceColor)
+        )
+    }
+
+    /**
+     * PrimeTube: SimpMusic & Metrolist-inspired real-time karaoke synced lyrics sheet
+     * powered by LRCLIB with live auto-scroll and tap-to-seek.
+     */
+    private fun showLyricsDialog() {
+        val title = _binding?.title?.text?.toString().orEmpty().trim()
+        val artist = _binding?.uploader?.text?.toString().orEmpty().trim()
+        if (title.isBlank()) return
+
+        SyncedLyricsSheet.newInstance(title, artist).apply {
+            positionProvider = { playerController?.currentPosition ?: -1L }
+            onSeekTo = { ms -> playerController?.seekTo(ms) }
+        }.show(childFragmentManager, "synced_lyrics")
+    }
+
+    /**
+     * PrimeTube: Metrolist & InnerTune-inspired Audio Tools (Skip Silence toggle + System EQ).
+     */
+    private fun showAudioToolsDialog() {
+        val ctx = context ?: return
+        val skipEnabled = PreferenceHelper.getBoolean(PreferenceKeys.SKIP_SILENCE, false)
+        val items = arrayOf(
+            getString(if (skipEnabled) R.string.prime_skip_silence_on else R.string.prime_skip_silence_off),
+            getString(R.string.prime_open_equalizer)
+        )
+        MaterialAlertDialogBuilder(ctx)
+            .setTitle(R.string.prime_audio_tools_title)
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> {
+                        val next = !skipEnabled
+                        PreferenceHelper.putBoolean(PreferenceKeys.SKIP_SILENCE, next)
+                        playerController?.sendCustomCommand(
+                            AbstractPlayerService.runPlayerActionCommand,
+                            bundleOf(PlayerCommand.SKIP_SILENCE.name to next)
+                        )
+                        Toast.makeText(
+                            ctx,
+                            if (next) R.string.prime_skip_silence_on else R.string.prime_skip_silence_off,
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                    1 -> {
+                        val eqIntent = Intent(AudioEffect.ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL).apply {
+                            putExtra(AudioEffect.EXTRA_PACKAGE_NAME, ctx.packageName)
+                            putExtra(AudioEffect.EXTRA_CONTENT_TYPE, AudioEffect.CONTENT_TYPE_MUSIC)
+                        }
+                        runCatching { startActivity(eqIntent) }.onFailure {
+                            Toast.makeText(ctx, R.string.prime_equalizer_unavailable, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
+            .setNegativeButton(R.string.prime_close, null)
+            .show()
     }
 }

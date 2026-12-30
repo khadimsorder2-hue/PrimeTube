@@ -46,10 +46,15 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
+import androidx.annotation.OptIn
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultLivePlaybackSpeedControl
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.recyclerview.widget.RecyclerView
 import com.github.libretube.R
@@ -57,8 +62,10 @@ import com.github.libretube.compat.PictureInPictureCompat
 import com.github.libretube.compat.PictureInPictureParamsCompat
 import com.github.libretube.databinding.ActivityLiveTvPlayerBinding
 import com.github.libretube.helpers.ImageHelper
+import com.github.libretube.helpers.LiveTvHealthChecker
 import com.github.libretube.helpers.LiveTvHelper
 import com.github.libretube.helpers.NetworkHelper
+import com.github.libretube.helpers.PlayerHelper
 import com.github.libretube.ui.adapters.LiveTVAdapter
 import com.github.libretube.ui.models.LiveChannel
 import com.github.libretube.ui.views.SafeLinearLayoutManager
@@ -158,8 +165,8 @@ class LiveTVPlayerActivity : AppCompatActivity() {
                     }
                     bufferingRecoveries++
                     when {
-                        bufferingRecoveries <= 2 -> {
-                            // light recovery: jump back to the live edge
+                        bufferingRecoveries <= 3 -> {
+                            // light recovery: jump back to the live edge (3 tries on weak internet)
                             toast(R.string.prime_live_recovering)
                             bufferingSince = System.currentTimeMillis()
                             p.seekToDefaultPosition()
@@ -167,7 +174,7 @@ class LiveTVPlayerActivity : AppCompatActivity() {
                             p.play()
                         }
 
-                        bufferingRecoveries <= 4 -> {
+                        bufferingRecoveries <= 5 -> {
                             // hard recovery: reload the same channel
                             toast(R.string.prime_live_recovering)
                             bufferingSince = System.currentTimeMillis()
@@ -176,6 +183,9 @@ class LiveTVPlayerActivity : AppCompatActivity() {
 
                         else -> {
                             // give up on this channel like on a playback error
+                            channels.getOrNull(currentIndex)?.url?.let {
+                                LiveTvHealthChecker.markDead(applicationContext, it)
+                            }
                             bufferingRecoveries = 0
                             bufferingSince = -1L
                             toast(R.string.prime_live_retry_next)
@@ -228,6 +238,9 @@ class LiveTVPlayerActivity : AppCompatActivity() {
         override fun onPlaybackStateChanged(playbackState: Int) {
             when (playbackState) {
                 Player.STATE_READY -> {
+                    channels.getOrNull(currentIndex)?.url?.let {
+                        LiveTvHealthChecker.markWorking(applicationContext, it)
+                    }
                     errorRetries = 0
                     autoHops = 0
                     hadPlaybackError = false
@@ -236,6 +249,7 @@ class LiveTVPlayerActivity : AppCompatActivity() {
                     _binding?.livePlayerError?.isVisible = false
                     _binding?.liveNoInternet?.isGone = true
                     _binding?.liveErrorDetail?.isGone = true
+                    syncLiveBuffering()
                     syncQueueHighlight()
                     // PrimeTube: never stay paused silently - if the user asked
                     // for playback and we are READY, make sure it really plays
@@ -342,10 +356,19 @@ class LiveTVPlayerActivity : AppCompatActivity() {
                     }
                 }, 1200)
             } else if (autoHops < MAX_AUTO_HOPS) {
+                channels.getOrNull(currentIndex)?.url?.let {
+                    LiveTvHealthChecker.markDead(applicationContext, it)
+                }
                 autoHops++
                 toast(R.string.prime_live_retry_next)
-                handler.postDelayed({ skipChannel(+1, autoHop = true) }, 800)
+                handler.postDelayed({
+                    if (_binding == null || isFinishing) return@postDelayed
+                    skipChannel(+1, autoHop = true)
+                }, 800)
             } else {
+                channels.getOrNull(currentIndex)?.url?.let {
+                    LiveTvHealthChecker.markDead(applicationContext, it)
+                }
                 autoHops = 0
                 _binding?.livePlayerError?.isVisible = true
             }
@@ -439,30 +462,46 @@ class LiveTVPlayerActivity : AppCompatActivity() {
      * Cross-protocol redirects are essential (many IPTV origins redirect
      * http<->https), the browser-ish User-Agent bypasses simple UA filters.
      */
+    @OptIn(UnstableApi::class)
     private fun buildPlayer(): ExoPlayer {
         val dataSourceFactory = DefaultHttpDataSource.Factory()
             .setUserAgent(USER_AGENT)
             .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(12_000)
-            .setReadTimeoutMs(12_000)
+            .setConnectTimeoutMs(10_000)
+            .setReadTimeoutMs(10_000)
 
-        // PrimeTube: IPTV-tuned buffering - a big min/max buffer plus a much
-        // larger rebuffer threshold keeps choppy live streams from starting
-        // and stalling every 1-2 seconds
+        // PrimeTube: hardware decode with automatic software fallback for tricky IPTV codecs
+        val renderersFactory = DefaultRenderersFactory(this)
+            .setEnableDecoderFallback(true)
+
+        // PrimeTube: adaptive bitrate selection backed by shared high-initial bandwidth estimate
+        val trackSelector = DefaultTrackSelector(this, PlayerHelper.primeAbrSelectionFactory)
+
+        // PrimeTube: snappy low-latency live TV buffering — fast channel zapping (1.5s start)
+        // with a smooth 35s cushion and gentle live-edge speed control (0.97x..1.03x)
+        val slowNet = NetworkHelper.isSlowNetwork(this)
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                /* minBufferMs = */ 50_000,
-                /* maxBufferMs = */ 90_000,
-                /* bufferForPlaybackMs = */ 3_500,
-                /* bufferForPlaybackAfterRebufferMs = */ 8_000
+                /* minBufferMs = */ if (slowNet) 20_000 else 15_000,
+                /* maxBufferMs = */ if (slowNet) 45_000 else 35_000,
+                /* bufferForPlaybackMs = */ if (slowNet) 2_000 else 1_500,
+                /* bufferForPlaybackAfterRebufferMs = */ if (slowNet) 4_000 else 3_000
             )
             .setPrioritizeTimeOverSizeThresholds(true)
-            .setBackBuffer(60_000, /* retainBackBufferFromKeyframe = */ true)
+            .setBackBuffer(10_000, /* retainBackBufferFromKeyframe = */ true)
             .build()
 
-        return ExoPlayer.Builder(this)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+        val liveSpeedControl = DefaultLivePlaybackSpeedControl.Builder()
+            .setFallbackMinPlaybackSpeed(0.97f)
+            .setFallbackMaxPlaybackSpeed(1.03f)
+            .build()
+
+        return ExoPlayer.Builder(this, renderersFactory)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory).setLoadErrorHandlingPolicy(PlayerHelper.createLoadErrorHandlingPolicy()))
+            .setTrackSelector(trackSelector)
+            .setBandwidthMeter(PlayerHelper.getBandwidthMeter(this))
             .setLoadControl(loadControl)
+            .setLivePlaybackSpeedControl(liveSpeedControl)
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -587,7 +626,25 @@ class LiveTVPlayerActivity : AppCompatActivity() {
 
     private fun setControlsVisible(visible: Boolean) {
         controlsVisible = visible
-        _binding?.liveControlsRoot?.isVisible = visible
+        _binding?.liveControlsRoot?.let { overlay ->
+            overlay.animate().cancel()
+            if (visible) {
+                if (!overlay.isVisible) {
+                    overlay.alpha = 0f
+                    overlay.isVisible = true
+                }
+                overlay.animate().alpha(1f).setDuration(160).start()
+            } else if (overlay.isVisible) {
+                overlay.animate()
+                    .alpha(0f)
+                    .setDuration(160)
+                    .withEndAction {
+                        overlay.isVisible = false
+                        overlay.alpha = 1f
+                    }
+                    .start()
+            }
+        }
         handler.removeCallbacks(hideControlsRunnable)
         // PrimeTube: on TV the D-pad needs an anchor - focus the center play
         if (visible && isTvDevice()) {
@@ -755,7 +812,19 @@ class LiveTVPlayerActivity : AppCompatActivity() {
 
     private fun skipChannel(dir: Int, autoHop: Boolean = false) {
         if (channels.isEmpty()) return
-        val target = (if (currentIndex < 0) 0 else currentIndex + dir).mod(channels.size)
+        val start = if (currentIndex < 0) 0 else currentIndex
+        var target = (start + dir).mod(channels.size)
+        if (autoHop) {
+            // PrimeTube: skip channels already marked DEAD so auto-hop lands on a working stream
+            for (step in 1..channels.size) {
+                val candidate = (start + dir * step).mod(channels.size)
+                val status = LiveTvHealthChecker.getStatus(applicationContext, channels[candidate].url)
+                if (status != LiveTvHealthChecker.ChannelHealth.DEAD) {
+                    target = candidate
+                    break
+                }
+            }
+        }
         playChannel(target, autoHop)
     }
 
@@ -1146,7 +1215,7 @@ class LiveTVPlayerActivity : AppCompatActivity() {
         private const val MAX_AUTO_HOPS = 4
 
         /** PrimeTube: buffering longer than this triggers the watchdog. */
-        private const val STUCK_BUFFER_MS = 8_000L
+        private const val STUCK_BUFFER_MS = 7_000L
 
         /** PrimeTube: watchdog poll interval. */
         private const val WATCHDOG_TICK_MS = 2_000L

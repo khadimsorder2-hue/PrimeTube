@@ -61,6 +61,12 @@ import com.github.libretube.ui.models.DownloadsViewModel
 import com.github.libretube.ui.sheets.BaseBottomSheet
 import com.github.libretube.ui.viewholders.DownloadsViewHolder
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import android.content.ClipboardManager
+import android.net.Uri
+import android.widget.EditText
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import com.github.libretube.ui.dialogs.DownloadDialog
 import com.google.android.material.tabs.TabLayoutMediator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -89,9 +95,53 @@ class DownloadsFragment : Fragment(R.layout.fragment_downloads) {
     private var _binding: FragmentDownloadsBinding? = null
     private val binding get() = _binding!!
 
+    private val folderPicker = registerForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri: Uri? ->
+        if (uri == null) return@registerForActivityResult
+        runCatching {
+            requireContext().contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            )
+        }
+        PreferenceHelper.putString(PreferenceKeys.MP4_DOWNLOAD_FOLDER, uri.toString())
+        updateManagerFolderLabel()
+    }
+
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         _binding = FragmentDownloadsBinding.bind(view)
         super.onViewCreated(view, savedInstanceState)
+
+        updateManagerFolderLabel()
+        binding.managerFolderRow.setOnClickListener {
+            runCatching { folderPicker.launch(null) }
+        }
+        binding.btnDownloadUrl.setOnClickListener {
+            showDownloadByUrlDialog()
+        }
+
+        // PrimeTube: global live active download queue visible across all tabs
+        val globalActiveAdapter = PrimeActiveDownloadsAdapter { key ->
+            if (key.startsWith("storage:")) {
+                val videoId = key.removePrefix("storage:")
+                StorageDownloadService.cancel(requireContext(), videoId)
+                PrimeDownloadTracker.remove(key)
+            } else {
+                PrimeDownloadTracker.requestCancel(key)
+            }
+        }
+        binding.managerActiveDownloads.adapter = globalActiveAdapter
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                PrimeDownloadTracker.downloads.collect { list ->
+                    globalActiveAdapter.submitList(list)
+                    val visible = list.isNotEmpty()
+                    binding.managerActiveDownloads.isVisible = visible
+                    binding.managerActiveTitle.isVisible = visible
+                }
+            }
+        }
 
         binding.downloadsPager.adapter = DownloadsFragmentAdapter(this)
 
@@ -104,6 +154,70 @@ class DownloadsFragment : Fragment(R.layout.fragment_downloads) {
                 else -> throw IllegalArgumentException()
             }
         }.attach()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        updateManagerFolderLabel()
+    }
+
+    private fun updateManagerFolderLabel() {
+        val b = _binding ?: return
+        val raw = PreferenceHelper.getString(PreferenceKeys.MP4_DOWNLOAD_FOLDER, "")
+        b.managerFolderName.text = if (raw.isBlank()) {
+            getString(R.string.prime_download_folder_default)
+        } else {
+            Uri.decode(raw.substringAfterLast("%3A").substringAfterLast(":")).ifBlank {
+                Uri.parse(raw).lastPathSegment ?: getString(R.string.prime_download_folder_default)
+            }
+        }
+    }
+
+    private fun showDownloadByUrlDialog() {
+        val ctx = context ?: return
+        val input = EditText(ctx).apply {
+            hint = getString(R.string.prime_download_url_hint)
+            setSingleLine(true)
+            val pad = (resources.displayMetrics.density * 20).toInt()
+            setPadding(pad, pad / 2, pad, pad / 2)
+        }
+        val clip = (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)
+            ?.primaryClip?.getItemAt(0)?.text?.toString().orEmpty().trim()
+        if (extractYoutubeVideoId(clip) != null) {
+            input.setText(clip)
+            input.setSelection(clip.length)
+        }
+
+        MaterialAlertDialogBuilder(ctx)
+            .setTitle(R.string.prime_download_paste_url)
+            .setView(input)
+            .setPositiveButton(R.string.download) { _, _ ->
+                val videoId = extractYoutubeVideoId(input.text?.toString().orEmpty())
+                if (videoId == null) {
+                    Toast.makeText(ctx, R.string.prime_download_url_invalid, Toast.LENGTH_SHORT).show()
+                } else {
+                    DownloadDialog().apply {
+                        arguments = bundleOf(IntentData.videoId to videoId)
+                    }.show(childFragmentManager, "download_url_dialog")
+                }
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun extractYoutubeVideoId(raw: String): String? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return null
+        if (Regex("^[A-Za-z0-9_-]{11}$").matches(trimmed)) return trimmed
+        val patterns = listOf(
+            Regex("[?&]v=([A-Za-z0-9_-]{11})"),
+            Regex("youtu\\.be/([A-Za-z0-9_-]{11})"),
+            Regex("(?:shorts|embed|live)/([A-Za-z0-9_-]{11})")
+        )
+        for (p in patterns) {
+            p.find(trimmed)?.groupValues?.getOrNull(1)?.let { return it }
+        }
+        return null
     }
 
     fun bindDownloadService() {
@@ -220,6 +334,8 @@ class DownloadsFragmentPage : DynamicLayoutManagerFragment(R.layout.fragment_dow
                 val videoId = key.removePrefix("storage:")
                 StorageDownloadService.cancel(requireContext(), videoId)
                 PrimeDownloadTracker.remove(key)
+            } else {
+                PrimeDownloadTracker.requestCancel(key)
             }
         }
         binding.primeActiveDownloads.adapter = activeAdapter

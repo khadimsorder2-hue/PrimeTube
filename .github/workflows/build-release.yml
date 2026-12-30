@@ -69,9 +69,9 @@ jobs:
             --ks-key-alias primetube \
             --ks-pass "pass:$STORE_PASS" \
             --key-pass "pass:$STORE_PASS" \
-            --out PrimeTube-v32.1-release.apk \
+            --out PrimeTube-v32.10-release.apk \
             app/build/outputs/apk/release/aligned.apk
-          "$BT/apksigner" verify --verbose --print-certs PrimeTube-v32.1-release.apk
+          "$BT/apksigner" verify --verbose --print-certs PrimeTube-v32.10-release.apk
 
       - name: Create changelog
         id: changelog
@@ -97,6 +97,6 @@ jobs:
             ${{ steps.changelog-summary.outputs.summary }}
 
             ${{ steps.changelog.outputs.changes }}
-          files: "PrimeTube-v32.1-release.apk"
+          files: "PrimeTube-v32.10-release.apk"
           fail_on_unmatched_files: true
           make_latest: true

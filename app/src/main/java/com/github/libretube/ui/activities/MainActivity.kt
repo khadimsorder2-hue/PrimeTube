@@ -176,14 +176,11 @@ class MainActivity : AbstractPlayerHostActivity() {
         // set the action bar for the activity
         setSupportActionBar(binding.toolbar)
 
-        // PrimeTube: premium entrance animation right after the splash
-        val interpolator = android.view.animation.DecelerateInterpolator(1.4f)
-        binding.root.alpha = 0.3f
-        binding.root.animate().alpha(1f).setDuration(280)
-            .setInterpolator(interpolator).start()
-        binding.bottomNav.translationY = 120f
-        binding.bottomNav.animate().translationY(0f).setDuration(360)
-            .setStartDelay(80).setInterpolator(interpolator).start()
+        // PrimeTube: signature Obsidian-Aurora splash overlay on cold start (auto-skips on rotation/deep-link)
+        val isDeepLink = intent?.getStringExtra(IntentData.videoId) != null || intent?.data != null
+        if (savedInstanceState == null && !isDeepLink) {
+            showObsidianAuroraSplash()
+        }
 
         val navHostFragment = binding.fragment.getFragment<NavHostFragment>()
         navController = navHostFragment.navController
@@ -729,5 +726,130 @@ class MainActivity : AbstractPlayerHostActivity() {
 
         searchView.clearFocus()
         return true
+    }
+
+    /**
+     * PrimeTube: Obsidian-Aurora cold-start splash screen matching user's flagship app suite.
+     * Supports tap-to-skip, respects reduced-motion settings, and cleanly removes itself.
+     */
+    private fun showObsidianAuroraSplash() {
+        val decor = window?.decorView as? android.view.ViewGroup ?: return
+        val splash = layoutInflater.inflate(R.layout.view_prime_splash, decor, false)
+        decor.addView(splash)
+
+        val glowCrimson = splash.findViewById<android.view.View>(R.id.primeSplashGlowCrimson)
+        val glowAurora = splash.findViewById<android.view.View>(R.id.primeSplashGlowAurora)
+        val haloRing = splash.findViewById<android.view.View>(R.id.primeSplashHaloRing)
+        val logo = splash.findViewById<android.view.View>(R.id.primeSplashLogo)
+        val title = splash.findViewById<android.widget.TextView>(R.id.primeSplashTitle)
+        val tagline = splash.findViewById<android.view.View>(R.id.primeSplashTagline)
+        val progressTrack = splash.findViewById<android.view.View>(R.id.primeSplashProgressTrack)
+        val progressBeam = splash.findViewById<android.view.View>(R.id.primeSplashProgressBeam)
+        val footer = splash.findViewById<android.view.View>(R.id.primeSplashFooter)
+
+        // Apply subtle luminous white-to-rose gradient shader to the PRIMETUBE wordmark
+        title?.post {
+            val w = title.paint.measureText(title.text.toString()).coerceAtLeast(1f)
+            title.paint.shader = android.graphics.LinearGradient(
+                0f, 0f, w, 0f,
+                intArrayOf(0xFFFFFFFF.toInt(), 0xFFFFE4E8.toInt(), 0xFFFF5E7E.toInt()),
+                floatArrayOf(0f, 0.62f, 1f),
+                android.graphics.Shader.TileMode.CLAMP
+            )
+            title.invalidate()
+        }
+
+        val animScale = runCatching {
+            android.provider.Settings.Global.getFloat(
+                contentResolver,
+                android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f
+            )
+        }.getOrDefault(1f)
+
+        var beamAnim: android.animation.ObjectAnimator? = null
+        var dismissed = false
+        fun dismissSplash() {
+            if (dismissed) return
+            dismissed = true
+            beamAnim?.cancel()
+            if (animScale == 0f) {
+                runCatching { decor.removeView(splash) }
+                return
+            }
+            splash.animate()
+                .alpha(0f)
+                .scaleX(1.04f)
+                .scaleY(1.04f)
+                .setDuration(320L)
+                .setInterpolator(android.view.animation.AccelerateDecelerateInterpolator())
+                .withEndAction {
+                    runCatching { decor.removeView(splash) }
+                }
+                .start()
+        }
+
+        if (animScale > 0f) {
+            val decel = android.view.animation.DecelerateInterpolator(2f)
+            val spring = android.view.animation.OvershootInterpolator(1.15f)
+
+            // Stage 1: ambient aurora orbs breathe in
+            glowCrimson?.apply {
+                alpha = 0f; scaleX = 0.78f; scaleY = 0.78f
+                animate().alpha(1f).scaleX(1.12f).scaleY(1.12f).setDuration(750L).setInterpolator(decel).start()
+            }
+            glowAurora?.apply {
+                alpha = 0f; scaleX = 0.85f; scaleY = 0.85f
+                animate().alpha(1f).scaleX(1.08f).scaleY(1.08f).setStartDelay(80L).setDuration(750L).setInterpolator(decel).start()
+            }
+
+            // Stage 2: hero logo spring + luminous optical halo expansion
+            logo?.apply {
+                alpha = 0f; scaleX = 0.70f; scaleY = 0.70f
+                animate().alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(40L).setDuration(440L).setInterpolator(spring).start()
+            }
+            haloRing?.apply {
+                alpha = 0f; scaleX = 0.80f; scaleY = 0.80f
+                animate().alpha(0.90f).scaleX(1.05f).scaleY(1.05f).setStartDelay(90L).setDuration(620L).setInterpolator(decel).start()
+            }
+
+            // Stage 3: staggered wordmark, frosted tagline pill & shimmer beam
+            title?.apply {
+                alpha = 0f; translationY = 20f
+                animate().alpha(1f).translationY(0f).setStartDelay(160L).setDuration(380L).setInterpolator(decel).start()
+            }
+            tagline?.apply {
+                alpha = 0f; translationY = 14f
+                animate().alpha(1f).translationY(0f).setStartDelay(240L).setDuration(360L).setInterpolator(decel).start()
+            }
+            progressTrack?.apply {
+                alpha = 0f
+                animate().alpha(1f).setStartDelay(280L).setDuration(300L).start()
+            }
+            progressBeam?.post {
+                val trackW = (progressTrack?.width ?: 300).toFloat()
+                val beamW = progressBeam.width.toFloat().coerceAtLeast(100f)
+                beamAnim = android.animation.ObjectAnimator.ofFloat(
+                    progressBeam,
+                    android.view.View.TRANSLATION_X,
+                    -beamW,
+                    trackW
+                ).apply {
+                    duration = 820L
+                    repeatCount = android.animation.ValueAnimator.INFINITE
+                    interpolator = android.view.animation.AccelerateDecelerateInterpolator()
+                    start()
+                }
+            }
+
+            // Stage 4: developer credit footer
+            footer?.apply {
+                alpha = 0f; translationY = 16f
+                animate().alpha(1f).translationY(0f).setStartDelay(320L).setDuration(360L).setInterpolator(decel).start()
+            }
+        }
+
+        splash.setOnClickListener { dismissSplash() }
+        splash.postDelayed({ dismissSplash() }, if (animScale == 0f) 400L else 1300L)
     }
 }

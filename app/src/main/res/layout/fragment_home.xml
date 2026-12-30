@@ -11,7 +11,7 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent">
 
-        <!-- PrimeTube: YouTube-like home. Pinned filter chip row on top, video feed below. -->
+        <!-- PrimeTube: YouTube-like home with pinned pill filter chips (All / Recommended / Subscriptions) -->
         <LinearLayout
             android:id="@+id/home_content"
             android:layout_width="match_parent"
@@ -24,19 +24,20 @@
                 android:id="@+id/home_chips_scroll"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:paddingHorizontal="8dp"
-                android:paddingVertical="4dp"
                 android:clipToPadding="false"
+                android:paddingHorizontal="14dp"
+                android:paddingTop="4dp"
+                android:paddingBottom="6dp"
                 android:scrollbars="none">
 
                 <com.google.android.material.chip.ChipGroup
                     android:id="@+id/home_chips"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    app:singleLine="true"
-                    app:singleSelection="true"
+                    app:chipSpacingHorizontal="8dp"
                     app:selectionRequired="true"
-                    app:chipSpacingHorizontal="8dp">
+                    app:singleLine="true"
+                    app:singleSelection="true">
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chip_all"
@@ -44,14 +45,24 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:checked="true"
-                        android:text="@string/all" />
+                        android:text="@string/all"
+                        app:chipCornerRadius="100dp" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chip_recommended"
                         style="@style/Widget.Material3.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="@string/home_recommended" />
+                        android:text="@string/home_recommended"
+                        app:chipCornerRadius="100dp" />
+
+                    <com.google.android.material.chip.Chip
+                        android:id="@+id/chip_subscriptions"
+                        style="@style/Widget.Material3.Chip.Filter"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/subscriptions"
+                        app:chipCornerRadius="100dp" />
 
                 </com.google.android.material.chip.ChipGroup>
 
@@ -63,7 +74,9 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:gravity="center"
-                android:padding="32dp"
+                android:padding="36dp"
+                android:textColor="?android:attr/textColorSecondary"
+                android:textSize="14sp"
                 android:visibility="gone"
                 tools:text="@string/home_recommended_empty" />
 
@@ -72,7 +85,8 @@
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:clipToPadding="false"
-                android:paddingBottom="16dp"
+                android:paddingTop="2dp"
+                android:paddingBottom="20dp"
                 android:visibility="gone"
                 app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager"
                 tools:visibility="visible" />
@@ -86,42 +100,53 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="center"
+        android:gravity="center"
         android:orientation="vertical"
+        android:padding="24dp"
         android:visibility="gone">
 
         <ImageView
             android:id="@+id/listIV"
-            android:layout_width="100dp"
-            android:layout_height="100dp"
+            android:layout_width="84dp"
+            android:layout_height="84dp"
             android:layout_gravity="center"
             android:layout_marginBottom="16dp"
-            android:src="@drawable/ic_list" />
+            android:alpha="0.65"
+            android:src="@drawable/ic_list"
+            app:tint="?attr/colorPrimary" />
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="center"
             android:text="@string/emptyList"
-            android:textSize="20sp"
+            android:textColor="?android:attr/textColorPrimary"
+            android:textSize="18sp"
             android:textStyle="bold" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/refresh_button"
             style="@style/Widget.Material3Expressive.Button"
-            android:layout_width="150dp"
-            android:layout_height="50dp"
+            android:layout_width="wrap_content"
+            android:layout_height="48dp"
             android:layout_gravity="center"
             android:layout_marginTop="20dp"
-            android:text="@string/retry" />
+            android:minWidth="180dp"
+            android:paddingHorizontal="24dp"
+            android:text="@string/retry"
+            app:cornerRadius="24dp" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/change_instance"
-            style="@style/Widget.Material3Expressive.Button"
-            android:layout_width="150dp"
-            android:layout_height="50dp"
+            style="@style/Widget.Material3.Button.TonalButton"
+            android:layout_width="wrap_content"
+            android:layout_height="48dp"
             android:layout_gravity="center"
-            android:layout_marginTop="5dp"
-            android:text="@string/change_instance" />
+            android:layout_marginTop="8dp"
+            android:minWidth="180dp"
+            android:paddingHorizontal="24dp"
+            android:text="@string/change_instance"
+            app:cornerRadius="24dp" />
     </LinearLayout>
 
     <com.google.android.material.loadingindicator.LoadingIndicator

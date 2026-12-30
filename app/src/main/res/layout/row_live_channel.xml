@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- PrimeTube: Live TV channel card - premium dark design, numbered, logo -->
+<!-- PrimeTube: Live TV channel card - borderless, theme-aware Material 3 tonal design -->
 <com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
@@ -9,12 +9,10 @@
     android:layout_margin="4dp"
     android:clickable="true"
     android:focusable="true"
+    app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
     app:cardCornerRadius="16dp"
     app:cardElevation="0dp"
-    app:cardBackgroundColor="#141414"
-    app:rippleColor="#33FFFFFF"
-    app:strokeWidth="1dp"
-    app:strokeColor="#2A2A2A">
+    app:strokeWidth="0dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -23,21 +21,21 @@
 
         <FrameLayout
             android:layout_width="match_parent"
-            android:layout_height="94dp"
-            android:background="#0A0A0A">
+            android:layout_height="92dp"
+            android:background="?attr/colorSurfaceContainerHighest">
 
             <ImageView
                 android:id="@+id/channelLogo"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
+                android:contentDescription="@string/prime_live_tv"
                 android:padding="16dp"
                 android:scaleType="fitCenter"
-                android:contentDescription="@string/prime_live_tv"
                 tools:src="@drawable/ic_nav_live" />
 
             <View
                 android:layout_width="match_parent"
-                android:layout_height="34dp"
+                android:layout_height="30dp"
                 android:layout_gravity="bottom"
                 android:background="@drawable/prime_live_scrim" />
 
@@ -48,37 +46,33 @@
                 android:layout_gravity="top|start"
                 android:layout_margin="7dp"
                 android:background="@drawable/prime_live_number_bg"
-                android:elevation="3dp"
-                android:paddingHorizontal="8dp"
-                android:paddingVertical="2.5dp"
-                android:shadowColor="#AA000000"
-                android:shadowDy="1"
-                android:shadowRadius="3"
+                android:fontFamily="sans-serif-medium"
+                android:paddingHorizontal="7dp"
+                android:paddingVertical="2dp"
                 android:textColor="#FFFFFF"
-                android:textSize="11sp"
+                android:textSize="10.5sp"
                 android:textStyle="bold"
                 tools:text="01" />
 
             <ImageView
-                android:layout_width="10dp"
-                android:layout_height="10dp"
+                android:id="@+id/channelStatusDot"
+                android:layout_width="8dp"
+                android:layout_height="8dp"
                 android:layout_gravity="top|end"
                 android:layout_margin="9dp"
                 android:contentDescription="@string/prime_live_tv"
-                android:src="@drawable/prime_live_dot"
-                android:elevation="3dp" />
+                android:src="@drawable/prime_live_dot" />
 
             <!-- PrimeTube: favorite (star) toggle of the channel -->
             <ImageView
                 android:id="@+id/channelFav"
-                android:layout_width="24dp"
-                android:layout_height="24dp"
+                android:layout_width="26dp"
+                android:layout_height="26dp"
                 android:layout_gravity="bottom|end"
-                android:layout_margin="6dp"
+                android:layout_margin="5dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/prime_favorite"
-                android:padding="3dp"
-                android:elevation="4dp"
+                android:padding="4dp"
                 android:src="@drawable/prime_ic_star" />
         </FrameLayout>
 
@@ -87,9 +81,9 @@
             android:layout_height="wrap_content"
             android:orientation="vertical"
             android:paddingStart="10dp"
+            android:paddingTop="8dp"
             android:paddingEnd="8dp"
-            android:paddingTop="7dp"
-            android:paddingBottom="9dp">
+            android:paddingBottom="10dp">
 
             <TextView
                 android:id="@+id/channelName"
@@ -97,7 +91,7 @@
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:textColor="#FFFFFF"
+                android:textColor="?android:attr/textColorPrimary"
                 android:textSize="12.5sp"
                 android:textStyle="bold"
                 tools:text="T Sports HD" />
@@ -106,11 +100,11 @@
                 android:id="@+id/channelGroup"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="1dp"
+                android:layout_marginTop="2dp"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:textColor="#8F8F8F"
-                android:textSize="10sp"
+                android:textColor="?android:attr/textColorSecondary"
+                android:textSize="10.5sp"
                 tools:text="Sports" />
         </LinearLayout>
     </LinearLayout>

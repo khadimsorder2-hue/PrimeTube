@@ -1840,7 +1840,7 @@ class CustomExoPlayerView(
     private fun updateAiSubtitle() {
         if (aiCues.isEmpty()) return
         val position = player?.currentPosition ?: return
-        val cue = aiCues.firstOrNull { position >= it.startMs && position < it.endMs }
+        val cue = findAiCueBinary(position)
         if (cue != null) {
             if (aiSubtitleView.text.toString() != cue.text) aiSubtitleView.text = cue.text
             if (!aiSubtitleView.isVisible) {
@@ -1857,8 +1857,24 @@ class CustomExoPlayerView(
      * caption track rendering is disabled while the AI overlay is active so
      * the two never run in parallel.
      */
+    /** PrimeTube: O(log N) binary search for active AI subtitle cue. */
+    private fun findAiCueBinary(positionMs: Long): GeminiSubtitleHelper.AiCue? {
+        var low = 0
+        var high = aiCues.lastIndex
+        while (low <= high) {
+            val mid = (low + high) ushr 1
+            val c = aiCues[mid]
+            when {
+                positionMs < c.startMs -> high = mid - 1
+                positionMs >= c.endMs -> low = mid + 1
+                else -> return c
+            }
+        }
+        return null
+    }
+
     fun setAiSubtitleCues(cues: List<GeminiSubtitleHelper.AiCue>) {
-        aiCues = cues
+        aiCues = cues.sortedBy { it.startMs }
         aiSubtitleView.isVisible = false
         player?.let { p ->
             p.trackSelectionParameters = p.trackSelectionParameters
@@ -1973,7 +1989,13 @@ class CustomExoPlayerView(
     override fun onLongPress() {
         if (!PlayerHelper.longPressFastForward) return
 
-        backgroundBinding.fastForwardView.isVisible = true
+        performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+        backgroundBinding.fastForwardView.apply {
+            animate().cancel()
+            alpha = 0f
+            isVisible = true
+            animate().alpha(1f).setDuration(140L).start()
+        }
         val player = player ?: return
 
         // backup current playback speed in order to restore it
@@ -1987,7 +2009,13 @@ class CustomExoPlayerView(
     override fun onLongPressEnd() {
         if (!PlayerHelper.longPressFastForward) return
 
-        backgroundBinding.fastForwardView.isGone = true
+        backgroundBinding.fastForwardView.apply {
+            animate().cancel()
+            animate().alpha(0f).setDuration(120L).withEndAction {
+                isGone = true
+                alpha = 1f
+            }.start()
+        }
 
         val player = player ?: return
         rememberedPlaybackSpeed?.let {

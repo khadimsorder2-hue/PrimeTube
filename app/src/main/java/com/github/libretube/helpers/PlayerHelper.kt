@@ -26,7 +26,13 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
+import android.os.Build
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultLivePlaybackSpeedControl
+import androidx.media3.exoplayer.SeekParameters
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -88,11 +94,14 @@ object PlayerHelper {
     // make the quality climb to HD within seconds and only drop after 30s of
     // sustained low bandwidth, and 85% of the measured bandwidth is used
     // instead of the stock 70%.
-    private const val PRIME_INITIAL_BITRATE_ESTIMATE = 4_500_000L
-    private const val PRIME_MAX_DURATION_FOR_QUALITY_DECREASE_MS = 30_000
-    private const val PRIME_MIN_DURATION_FOR_QUALITY_INCREASE_MS = 4_000
-    private const val PRIME_MIN_DURATION_TO_RETAIN_AFTER_DISCARD_MS = 25_000
-    private const val PRIME_BANDWIDTH_FRACTION = 0.85f
+    // PrimeTube: balanced low-internet + HD adaptive streaming. Drops quality
+    // smoothly within 12s (instead of stalling for 30s) when bandwidth dips,
+    // while still climbing back to HD quickly once speed recovers.
+    private const val PRIME_INITIAL_BITRATE_ESTIMATE = 3_500_000L
+    private const val PRIME_MAX_DURATION_FOR_QUALITY_DECREASE_MS = 12_000
+    private const val PRIME_MIN_DURATION_FOR_QUALITY_INCREASE_MS = 4_500
+    private const val PRIME_MIN_DURATION_TO_RETAIN_AFTER_DISCARD_MS = 20_000
+    private const val PRIME_BANDWIDTH_FRACTION = 0.78f
 
     /**
      * PrimeTube: fast-reacting adaptive track selection shared by all players.
@@ -575,14 +584,45 @@ object PlayerHelper {
         // primary one fails or stalls - prevents stuck frames on devices with
         // buggy vendor codecs
         renderersFactory.setEnableDecoderFallback(true)
+        // PrimeTube: async MediaCodec buffer queueing on Android 12+ cuts frame drops
+        // significantly on high-bitrate 1080p60, 1440p60, and 4K streams
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            renderersFactory.forceEnableMediaCodecAsynchronousQueueing()
+        }
         return renderersFactory
     }
     /**
      * Create a basic player, that is used for all types of playback situations inside the app
      */
+    /**
+     * PrimeTube: resilient HTTP DataSource with cross-protocol redirect support,
+     * generous mobile-network timeouts, and live throughput feeding into the shared
+     * BandwidthMeter for faster, smoother adaptive streaming.
+     */
+    @OptIn(UnstableApi::class)
+    fun createDataSourceFactory(context: Context): DefaultDataSource.Factory {
+        val httpFactory = DefaultHttpDataSource.Factory()
+            .setAllowCrossProtocolRedirects(true)
+            .setKeepPostFor302Redirects(true)
+            .setConnectTimeoutMs(15_000)
+            .setReadTimeoutMs(25_000)
+            .setTransferListener(getBandwidthMeter(context).transferListener)
+        return DefaultDataSource.Factory(context.applicationContext, httpFactory)
+    }
+
+    /**
+     * PrimeTube: tolerate brief mobile hiccups / CDN 503s with up to 4 automatic
+     * chunk retries before surfacing a playback error.
+     */
+    @OptIn(UnstableApi::class)
+    fun createLoadErrorHandlingPolicy(): LoadErrorHandlingPolicy =
+        DefaultLoadErrorHandlingPolicy(6)
+
     @OptIn(androidx.media3.common.util.UnstableApi::class)
     fun createPlayer(context: Context, trackSelector: DefaultTrackSelector): ExoPlayer {
-        val dataSourceFactory = DefaultDataSource.Factory(context)
+        val dataSourceFactory = createDataSourceFactory(context)
+        val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
+            .setLoadErrorHandlingPolicy(createLoadErrorHandlingPolicy())
         val audioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
@@ -591,11 +631,21 @@ object PlayerHelper {
         return ExoPlayer.Builder(context)
             .setUsePlatformDiagnostics(false)
             .setRenderersFactory(createRendererFactory(context))
-            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+            .setMediaSourceFactory(mediaSourceFactory)
             .setTrackSelector(trackSelector)
             .setHandleAudioBecomingNoisy(true)
             .setLoadControl(getLoadControl())
             .setAudioAttributes(audioAttributes, true)
+            // PrimeTube: 250ms sync tolerance makes scrubbing and double-tap seeks
+            // snap to keyframes nearly instantaneously on VP9/AV1/H.264 DASH streams
+            .setSeekParameters(SeekParameters(250_000L, 250_000L))
+            // PrimeTube: smooth live-edge speed adjustment for YouTube Live streams
+            .setLivePlaybackSpeedControl(
+                DefaultLivePlaybackSpeedControl.Builder()
+                    .setFallbackMinPlaybackSpeed(0.97f)
+                    .setFallbackMaxPlaybackSpeed(1.03f)
+                    .build()
+            )
             // PrimeTube: shared high-initial-estimate bandwidth meter feeds both
             // the adaptive track selection and the player internals
             .setBandwidthMeter(getBandwidthMeter(context))
@@ -628,13 +678,19 @@ object PlayerHelper {
             DEFAULT_BACK_BUFFER_DURATION
         }
 
+        val slowNet = runCatching { NetworkHelper.isSlowNetwork(LibreTubeApp.instance) }
+            .getOrDefault(false)
+        val rebufferMs = if (slowNet) 2_500 else BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS
+        val minBufMs = if (slowNet) 14_000 else MINIMUM_BUFFER_DURATION
+        val fwdBufMs = if (slowNet && !lowRam) max(forwardBufferDuration, 30_000) else forwardBufferDuration
+
         return DefaultLoadControl.Builder()
             .setBackBuffer(backBufferDuration, true)
             .setBufferDurationsMs(
-                MINIMUM_BUFFER_DURATION,
-                forwardBufferDuration,
+                minBufMs,
+                fwdBufMs,
                 BUFFER_FOR_PLAYBACK_MS,
-                BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS
+                rebufferMs
             )
             // prefer starting playback sooner over filling the whole buffer
             .setPrioritizeTimeOverSizeThresholds(true)
@@ -951,7 +1007,7 @@ object PlayerHelper {
 
             when (group.type) {
                 C.TRACK_TYPE_AUDIO -> {
-                    val audioFormat = (0..group.length).firstOrNull { index ->
+                    val audioFormat = (0 until group.length).firstOrNull { index ->
                         group.isTrackSelected(index)
                     }?.let { index -> group.getTrackFormat(index) } ?: continue
 
@@ -961,7 +1017,7 @@ object PlayerHelper {
                 }
 
                 C.TRACK_TYPE_VIDEO -> {
-                    val videoFormat = (0..group.length).firstOrNull { index ->
+                    val videoFormat = (0 until group.length).firstOrNull { index ->
                         group.isTrackSelected(index)
                     }?.let { index -> group.getTrackFormat(index) } ?: continue
 

@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
@@ -17,27 +18,33 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
+import androidx.core.widget.doAfterTextChanged
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.github.libretube.R
 import com.github.libretube.databinding.FragmentLiveTvBinding
+import com.github.libretube.helpers.LiveTvHealthChecker
+import com.github.libretube.helpers.LiveTvHealthChecker.ChannelHealth
 import com.github.libretube.helpers.LiveTvHelper
 import com.github.libretube.helpers.ThemeHelper
-import com.github.libretube.ui.adapters.LiveTVAdapter
 import com.github.libretube.ui.activities.LiveTVPlayerActivity
+import com.github.libretube.ui.adapters.LiveTVAdapter
 import com.github.libretube.ui.models.LiveChannel
 import com.google.android.material.chip.Chip
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import java.lang.ref.WeakReference
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
- * PrimeTube: Live TV tab - plays the IPTV playlist channels in a numbered grid
- * (3 cards per row). Tapping a card opens the dedicated live player.
- *
- * PrimeTube: playlist SOURCES - users can add M3U / M3U8 / JSON links or local
- * playlist files (SAF) and instantly switch ("toggle") between them.
+ * PrimeTube: Live TV tab - plays the IPTV playlist channels in a numbered 3-column grid.
+ * Supports instant channel search, category filtering, channel health checking with
+ * "Working only" filter, favorites, and multiple playlist sources (M3U / M3U8 / JSON / SAF).
  */
 class LiveTVFragment : Fragment(R.layout.fragment_live_tv) {
 
@@ -47,6 +54,12 @@ class LiveTVFragment : Fragment(R.layout.fragment_live_tv) {
 
     /** PrimeTube: picked local playlist file (persisted read permission). */
     private var pickedFileUri: Uri? = null
+
+    /** PrimeTube: weak reference to the active Add Source dialog's link input. */
+    private var activeSourceLinkInput: WeakReference<EditText>? = null
+
+    /** PrimeTube: active background channel health probe job. */
+    private var healthJob: Job? = null
 
     private val filePicker =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -59,17 +72,13 @@ class LiveTVFragment : Fragment(R.layout.fragment_live_tv) {
                 )
             }
             pickedFileUri = uri
-            _binding?.let { b ->
-                // echo the picked file into the still-open add dialog via the tag
-                b.root.findViewWithTag<EditText>("prime_source_link_tag")
-                    ?.setText(uri.lastPathSegment ?: uri.toString())
-            }
+            activeSourceLinkInput?.get()?.setText(uri.lastPathSegment ?: uri.toString())
         }
 
     private val adapter = LiveTVAdapter(
         onClick = { channel, _ ->
             // PrimeTube: resolve the index from the FULL list - the grid may be
-            // sorted (favorites first), so the adapter position is not the index
+            // sorted/filtered, so the adapter position is not the index
             val ctx = context
             if (ctx != null) {
                 startActivity(
@@ -89,8 +98,11 @@ class LiveTVFragment : Fragment(R.layout.fragment_live_tv) {
 
     private var fullChannels: List<LiveChannel> = emptyList()
 
-    /** PrimeTube: the active category filter (null = All). */
+    /** PrimeTube: active category filter (null = All), search query, and health filter. */
     private var selectedCategory: String? = null
+    private var searchQuery: String = ""
+    private var workingOnly: Boolean = false
+    private var currentHealthMap: Map<String, ChannelHealth> = emptyMap()
 
     /** PrimeTube: star toggle - re-sorts so favorites move to the top. */
     private fun toggleFavorite(channel: LiveChannel) {
@@ -100,15 +112,59 @@ class LiveTVFragment : Fragment(R.layout.fragment_live_tv) {
         adapter.submitList(sortedFilteredChannels())
     }
 
-    /** PrimeTube: favorites/recent ordering + the active category filter. */
+    /** PrimeTube: favorites/recent ordering + active category + working-only + instant search. */
     private fun sortedFilteredChannels(): List<LiveChannel> {
         val context = context ?: return fullChannels
-        val sorted = LiveTvHelper.sortChannels(context, fullChannels)
-        val category = selectedCategory ?: return sorted
-        return sorted.filter { it.group == category }
+        var list = LiveTvHelper.sortChannels(context, fullChannels)
+        if (workingOnly && currentHealthMap.isNotEmpty()) {
+            list = list.filter { currentHealthMap[it.url] != ChannelHealth.DEAD }
+        }
+        val category = selectedCategory
+        if (category != null) {
+            list = list.filter { it.group == category }
+        }
+        val query = searchQuery.trim()
+        if (query.isNotEmpty()) {
+            list = list.filter {
+                it.name.contains(query, ignoreCase = true) ||
+                    it.group?.contains(query, ignoreCase = true) == true
+            }
+        }
+        return list
     }
 
-    /** PrimeTube: category chips from the channel groups of the playlist. */
+    private fun refreshHealthState() {
+        val ctx = context?.applicationContext ?: return
+        currentHealthMap = LiveTvHealthChecker.snapshot(ctx)
+        adapter.setHealthMap(currentHealthMap)
+        if (fullChannels.isNotEmpty()) {
+            adapter.submitList(sortedFilteredChannels())
+            updateSourceSubtitle()
+        }
+    }
+
+    private fun updateSourceSubtitle() {
+        val ctx = context ?: return
+        val b = _binding ?: return
+        if (fullChannels.isEmpty()) {
+            b.liveSourceSubtitle.isVisible = false
+            return
+        }
+        val activeSource = LiveTvHelper.getActiveSource(ctx)
+        val visibleCount = if (workingOnly && currentHealthMap.isNotEmpty()) {
+            fullChannels.count { currentHealthMap[it.url] != ChannelHealth.DEAD }
+        } else {
+            fullChannels.size
+        }
+        b.liveSourceSubtitle.text = getString(
+            R.string.prime_live_channel_count,
+            activeSource.name,
+            visibleCount
+        )
+        b.liveSourceSubtitle.isVisible = true
+    }
+
+    /** PrimeTube: pill category chips from the channel groups of the playlist. */
     private fun buildCategoryChips() {
         val context = context ?: return
         val categories = fullChannels.mapNotNull { it.group?.trim()?.takeIf { g -> g.isNotBlank() } }
@@ -118,17 +174,15 @@ class LiveTVFragment : Fragment(R.layout.fragment_live_tv) {
             .sorted()
         val b = _binding ?: return
         b.liveCategories.removeAllViews()
-        if (categories.isEmpty()) {
-            b.liveCategoriesScroll.isVisible = false
-            return
-        }
-        b.liveCategoriesScroll.isVisible = true
+        b.liveCategoriesScroll.isVisible = fullChannels.isNotEmpty()
+        if (categories.isEmpty()) return
 
         fun addChip(label: String, category: String?, checked: Boolean) {
             val chip = Chip(context).apply {
                 text = label
                 isCheckable = true
                 isChecked = checked
+                chipCornerRadius = resources.displayMetrics.density * 100f
                 setTextAppearanceResource(com.google.android.material.R.style.TextAppearance_Material3_LabelLarge)
                 setOnClickListener { _ ->
                     selectedCategory = category
@@ -140,6 +194,83 @@ class LiveTVFragment : Fragment(R.layout.fragment_live_tv) {
 
         addChip(getString(R.string.prime_category_all), null, selectedCategory == null)
         categories.forEach { group -> addChip(group, group, selectedCategory == group) }
+    }
+
+    private fun startOrCancelHealthCheck() {
+        val ctx = context ?: return
+        if (healthJob?.isActive == true) {
+            healthJob?.cancel()
+            healthJob = null
+            _binding?.liveHealthBanner?.isVisible = false
+            toast(R.string.prime_health_cancelled)
+            return
+        }
+        if (fullChannels.isEmpty()) return
+
+        val appCtx = ctx.applicationContext
+        val snapshotChannels = fullChannels.toList()
+        val b = _binding ?: return
+        b.liveHealthBanner.isVisible = true
+        b.liveHealthProgress.max = snapshotChannels.size
+        b.liveHealthProgress.progress = 0
+        b.liveHealthText.text = getString(
+            R.string.prime_health_checking,
+            0,
+            snapshotChannels.size,
+            0,
+            0
+        )
+
+        var lastUiUpdateMs = 0L
+        healthJob = viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                val summary = LiveTvHealthChecker.checkAll(appCtx, snapshotChannels) { progress ->
+                    val now = SystemClock.elapsedRealtime()
+                    if (now - lastUiUpdateMs >= 180L || progress.checked == progress.total) {
+                        lastUiUpdateMs = now
+                        val latestMap = LiveTvHealthChecker.snapshot(appCtx)
+                        launch(Dispatchers.Main) {
+                            val bindingNow = _binding ?: return@launch
+                            currentHealthMap = latestMap
+                            adapter.setHealthMap(latestMap)
+                            if (workingOnly) {
+                                adapter.submitList(sortedFilteredChannels())
+                                updateSourceSubtitle()
+                            }
+                            bindingNow.liveHealthProgress.progress = progress.checked
+                            bindingNow.liveHealthText.text = getString(
+                                R.string.prime_health_checking,
+                                progress.checked,
+                                progress.total,
+                                progress.working,
+                                progress.dead
+                            )
+                        }
+                    }
+                }
+                withContext(Dispatchers.Main) {
+                    val bindingNow = _binding ?: return@withContext
+                    currentHealthMap = LiveTvHealthChecker.snapshot(appCtx)
+                    adapter.setHealthMap(currentHealthMap)
+                    adapter.submitList(sortedFilteredChannels())
+                    updateSourceSubtitle()
+                    bindingNow.liveHealthProgress.progress = summary.total
+                    bindingNow.liveHealthText.text = getString(
+                        R.string.prime_health_done,
+                        summary.total,
+                        summary.working,
+                        summary.dead
+                    )
+                    bindingNow.liveHealthBanner.postDelayed({
+                        _binding?.liveHealthBanner?.isVisible = false
+                    }, 3500L)
+                }
+            } catch (_: CancellationException) {
+                // User cancelled or view destroyed
+            } finally {
+                healthJob = null
+            }
+        }
     }
 
     override fun onCreateView(
@@ -162,8 +293,48 @@ class LiveTVFragment : Fragment(R.layout.fragment_live_tv) {
         binding.liveSwipe.setOnRefreshListener { loadChannels(forceRefresh = true) }
         binding.liveRetry.setOnClickListener { loadChannels(forceRefresh = true) }
         binding.liveSourcesBtn.setOnClickListener { showSourcesDialog() }
+        binding.liveHealthBtn.setOnClickListener { startOrCancelHealthCheck() }
+        binding.liveHealthCancel.setOnClickListener {
+            healthJob?.cancel()
+            healthJob = null
+            binding.liveHealthBanner.isVisible = false
+            toast(R.string.prime_health_cancelled)
+        }
+
+        // PrimeTube: persisted "Working only" filter chip
+        val appCtx = requireContext().applicationContext
+        workingOnly = LiveTvHealthChecker.isWorkingOnlyFilterEnabled(appCtx)
+        currentHealthMap = LiveTvHealthChecker.snapshot(appCtx)
+        adapter.setHealthMap(currentHealthMap)
+        binding.liveWorkingOnlyChip.isChecked = workingOnly
+        binding.liveWorkingOnlyChip.setOnCheckedChangeListener { _, isChecked ->
+            workingOnly = isChecked
+            LiveTvHealthChecker.setWorkingOnlyFilterEnabled(appCtx, isChecked)
+            if (fullChannels.isNotEmpty()) {
+                adapter.submitList(sortedFilteredChannels())
+                updateSourceSubtitle()
+            }
+        }
+
+        // PrimeTube: in-tab instant channel search
+        binding.liveSearchInput.doAfterTextChanged { text ->
+            searchQuery = text?.toString().orEmpty()
+            binding.liveSearchClear.isVisible = searchQuery.isNotEmpty()
+            if (fullChannels.isNotEmpty()) {
+                adapter.submitList(sortedFilteredChannels())
+            }
+        }
+        binding.liveSearchClear.setOnClickListener {
+            binding.liveSearchInput.text?.clear()
+        }
 
         loadChannels()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Reflect any channels marked working or dead during live playback immediately
+        refreshHealthState()
     }
 
     private fun spacingDecoration(): RecyclerView.ItemDecoration {
@@ -182,7 +353,10 @@ class LiveTVFragment : Fragment(R.layout.fragment_live_tv) {
 
     private fun loadChannels(forceRefresh: Boolean = false) {
         val context = context ?: return
-        if (loaded && !forceRefresh) return
+        if (loaded && !forceRefresh) {
+            updateSourceSubtitle()
+            return
+        }
         binding.liveProgress.isVisible = !loaded
         binding.liveError.isVisible = false
         binding.liveSwipe.isRefreshing = loaded
@@ -202,7 +376,10 @@ class LiveTVFragment : Fragment(R.layout.fragment_live_tv) {
                 // the new source may not have the previously chosen category
                 selectedCategory = null
             }
+            currentHealthMap = LiveTvHealthChecker.snapshot(context.applicationContext)
+            adapter.setHealthMap(currentHealthMap)
             adapter.setFavorites(LiveTvHelper.getFavoriteNames(context.applicationContext))
+            updateSourceSubtitle()
             buildCategoryChips()
             adapter.submitList(sortedFilteredChannels())
             b.liveSwipe.isRefreshing = false
@@ -228,12 +405,22 @@ class LiveTVFragment : Fragment(R.layout.fragment_live_tv) {
         val container = view.findViewById<LinearLayout>(R.id.sourcesContainer)
         val sources = LiveTvHelper.getSources(context)
         val activeId = LiveTvHelper.getActiveSource(context).id
+        val primaryColor = ThemeHelper.getThemeColor(
+            context,
+            androidx.appcompat.R.attr.colorPrimary
+        )
+
+        val dialog = MaterialAlertDialogBuilder(context)
+            .setTitle(R.string.prime_sources_title)
+            .setView(view)
+            .setNegativeButton(R.string.prime_close, null)
+            .create()
 
         sources.forEach { source ->
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(8), dp(8), dp(4), dp(8))
+                setPadding(dp(8), dp(10), dp(4), dp(10))
                 background = borderlessRipple(context)
             }
 
@@ -244,11 +431,8 @@ class LiveTVFragment : Fragment(R.layout.fragment_live_tv) {
             texts.addView(TextView(context).apply {
                 text = source.name
                 setTextColor(
-                    if (source.id == activeId) {
-                        ContextCompat.getColor(context, R.color.red_md_theme_light_primary)
-                    } else {
-                        ThemeHelper.getThemeColor(context, android.R.attr.textColorPrimary)
-                    }
+                    if (source.id == activeId) primaryColor
+                    else ThemeHelper.getThemeColor(context, android.R.attr.textColorPrimary)
                 )
                 textSize = 14.5f
                 typeface = android.graphics.Typeface.DEFAULT_BOLD
@@ -257,7 +441,7 @@ class LiveTVFragment : Fragment(R.layout.fragment_live_tv) {
                 text = typeLabel(source.type) + if (source.id == activeId) "  ·  " +
                     getString(R.string.prime_source_active) else ""
                 textSize = 11.5f
-                setTextColor(ContextCompat.getColor(context, android.R.color.darker_gray))
+                setTextColor(ThemeHelper.getThemeColor(context, android.R.attr.textColorSecondary))
             })
             row.addView(texts)
 
@@ -265,13 +449,14 @@ class LiveTVFragment : Fragment(R.layout.fragment_live_tv) {
                 row.addView(ImageButton(context).apply {
                     setImageResource(R.drawable.ic_trash)
                     background = borderlessRipple(context)
-                    setColorFilter(ContextCompat.getColor(context, android.R.color.darker_gray))
+                    setColorFilter(ThemeHelper.getThemeColor(context, android.R.attr.textColorSecondary))
                     layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
                     setOnClickListener {
                         LiveTvHelper.removeSource(context, source.id)
                         loaded = false
                         loadChannels(forceRefresh = true)
                         Toast.makeText(context, R.string.prime_source_deleted, Toast.LENGTH_SHORT).show()
+                        dialog.dismiss()
                     }
                 })
             }
@@ -280,18 +465,45 @@ class LiveTVFragment : Fragment(R.layout.fragment_live_tv) {
                 LiveTvHelper.setActiveSource(context, source.id)
                 loaded = false
                 loadChannels(forceRefresh = true)
+                dialog.dismiss()
             }
             container.addView(row)
         }
 
+        view.findViewById<View>(R.id.btnPresetSources)?.setOnClickListener {
+            dialog.dismiss()
+            showPresetSourcesDialog()
+        }
+
         view.findViewById<View>(R.id.btnAddSource).setOnClickListener {
+            dialog.dismiss()
             showAddSourceDialog()
         }
 
+        dialog.show()
+    }
+
+    /** PrimeTube: 1-tap curated GitHub public IPTV playlists picker (iptv-org/iptv & Free-TV/IPTV). */
+    private fun showPresetSourcesDialog() {
+        val context = context ?: return
+        val presets = LiveTvHelper.GITHUB_PRESETS
+        val labels = presets.map { it.name }.toTypedArray()
         MaterialAlertDialogBuilder(context)
-            .setTitle(R.string.prime_sources_title)
-            .setView(view)
-            .setNegativeButton(R.string.prime_close, null)
+            .setTitle(R.string.prime_github_iptv_presets)
+            .setItems(labels) { _, which ->
+                val preset = presets.getOrNull(which) ?: return@setItems
+                val existing = LiveTvHelper.getSources(context)
+                    .firstOrNull { it.uri.equals(preset.url, ignoreCase = true) }
+                if (existing != null) {
+                    LiveTvHelper.setActiveSource(context, existing.id)
+                } else {
+                    LiveTvHelper.addSource(context, preset.name, preset.type, preset.url)
+                }
+                loaded = false
+                loadChannels(forceRefresh = true)
+                toast(R.string.prime_source_added)
+            }
+            .setNegativeButton(R.string.cancel, null)
             .show()
     }
 
@@ -306,7 +518,7 @@ class LiveTVFragment : Fragment(R.layout.fragment_live_tv) {
         val browseBtn = view.findViewById<View>(R.id.btnBrowse)
         val linkLabel = view.findViewById<TextView>(R.id.sourceLinkLabel)
 
-        linkEt.tag = "prime_source_link_tag"
+        activeSourceLinkInput = WeakReference(linkEt)
 
         fun refreshForType() {
             val isFile = typeGroup.checkedRadioButtonId == R.id.rbFile
@@ -328,14 +540,16 @@ class LiveTVFragment : Fragment(R.layout.fragment_live_tv) {
             val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
                 type = "*/*"
-                addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(
+                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
             }
             runCatching { filePicker.launch(intent) }
                 .onFailure { toast(R.string.prime_source_load_failed) }
         }
 
-        MaterialAlertDialogBuilder(context)
+        val dialog = MaterialAlertDialogBuilder(context)
             .setTitle(R.string.prime_add_source)
             .setView(view)
             .setPositiveButton(R.string.prime_add) { _, _ ->
@@ -361,7 +575,9 @@ class LiveTVFragment : Fragment(R.layout.fragment_live_tv) {
                 }
             }
             .setNegativeButton(R.string.cancel, null)
-            .show()
+            .create()
+        dialog.setOnDismissListener { activeSourceLinkInput = null }
+        dialog.show()
     }
 
     private fun typeLabel(type: String) = getString(
@@ -390,6 +606,10 @@ class LiveTVFragment : Fragment(R.layout.fragment_live_tv) {
     }
 
     override fun onDestroyView() {
+        healthJob?.cancel()
+        healthJob = null
+        _binding?.liveRecView?.adapter = null
+        activeSourceLinkInput = null
         super.onDestroyView()
         _binding = null
     }

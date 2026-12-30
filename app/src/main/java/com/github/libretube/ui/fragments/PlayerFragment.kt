@@ -1763,20 +1763,26 @@ class PlayerFragment : Fragment(R.layout.fragment_player), CustomPlayerCallback,
         if (!::videoId.isInitialized) return
         val currentVideoId = videoId
 
+        val appContext = context.applicationContext
+        val isCached = GeminiSubtitleHelper.hasCache(appContext, currentVideoId, picked.code)
         aiSubtitleJob = viewLifecycleOwner.lifecycleScope.launch {
-            Toast.makeText(context, R.string.prime_ai_translating, Toast.LENGTH_SHORT).show()
+            if (!isCached) {
+                Toast.makeText(appContext, R.string.prime_ai_translating, Toast.LENGTH_SHORT).show()
+            }
             val cues = GeminiSubtitleHelper.translateSubtitles(
-                context.applicationContext,
+                appContext,
                 currentVideoId,
                 subtitleUrl,
                 picked.code
             )
-            if (_binding == null) return@launch
+            if (_binding == null || !isAdded || currentVideoId != videoId) return@launch
             if (cues.isEmpty()) {
-                Toast.makeText(context, R.string.prime_ai_failed, Toast.LENGTH_LONG).show()
+                Toast.makeText(appContext, R.string.prime_ai_failed, Toast.LENGTH_LONG).show()
             } else {
                 binding.player.setAiSubtitleCues(cues)
-                Toast.makeText(context, R.string.prime_ai_done, Toast.LENGTH_SHORT).show()
+                if (!isCached) {
+                    Toast.makeText(appContext, R.string.prime_ai_done, Toast.LENGTH_SHORT).show()
+                }
             }
         }
     }
