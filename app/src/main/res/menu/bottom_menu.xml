@@ -29,16 +29,11 @@
         android:icon="@drawable/ic_library"
         android:title="@string/library" />
 
-    <item
-        android:id="@+id/trendsFragment"
-        android:icon="@drawable/ic_trending"
-        android:title="@string/trends"
-        android:visible="false" />
-
-    <item
-        android:id="@+id/continueWatchingFragment"
-        android:icon="@drawable/ic_restore"
-        android:title="@string/continue_watching"
-        android:visible="false" />
+    <!-- PrimeTube: BottomNavigationView supports a MAXIMUM of 6 items (hidden
+         ones count too - NavigationBarMenu.addInternal throws
+         IllegalArgumentException beyond the limit and the whole
+         activity_main.xml inflation crashes at launch). The 2 hidden legacy
+         items (trends / continue watching) were removed to stay within the
+         limit - their destinations stay reachable via the nav graph. -->
 
 </menu>
