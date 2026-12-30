@@ -19,6 +19,13 @@ class LibreTubeApp : Application() {
         super.onCreate()
         instance = this
 
+        // PrimeTube: the :crash process only renders the crash report screen -
+        // skip every heavy initialization so a startup crash in the main
+        // process can never kill the report screen too
+        if (currentProcessName() != packageName) {
+            return
+        }
+
         /**
          * Initialize the needed notification channels for DownloadService and BackgroundMode
          */
@@ -80,6 +87,22 @@ class LibreTubeApp : Application() {
         if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) {
             ImageHelper.trimMemoryCaches()
         }
+    }
+
+    /**
+     * PrimeTube: name of the current process - the crash report screen runs in
+     * a dedicated `:crash` process and the heavy init must be skipped there.
+     */
+    private fun currentProcessName(): String {
+        return runCatching {
+            if (android.os.Build.VERSION.SDK_INT >= 28) {
+                Application.getProcessName()
+            } else {
+                java.io.File("/proc/${android.os.Process.myPid()}/cmdline")
+                    .bufferedReader()
+                    .use { it.readText().trim('\u0000') }
+            }
+        }.getOrDefault(packageName)
     }
 
     /**
