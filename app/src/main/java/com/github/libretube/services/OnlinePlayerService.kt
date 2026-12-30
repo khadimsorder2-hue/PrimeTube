@@ -34,6 +34,7 @@ import com.github.libretube.extensions.toastFromMainThread
 import com.github.libretube.extensions.updateParameters
 import com.github.libretube.helpers.PlayerHelper
 import com.github.libretube.helpers.PlayerHelper.getSubtitleRoleFlags
+import com.github.libretube.helpers.PrimeAutoAccount
 import com.github.libretube.helpers.PrimeStreamCache
 import com.github.libretube.helpers.ProxyHelper
 import com.github.libretube.parcelable.PlayerData
@@ -388,6 +389,18 @@ open class OnlinePlayerService : AbstractPlayerService() {
                             MediaServiceRepository.getStreamsWithFailover(videoId)
                         }.getOrElse { alternativeError ->
                             Log.e(TAG(), alternativeError.stackTraceToString())
+
+                            // PrimeTube: last resort for restricted videos - the app's
+                            // auto-created instance accounts (random usernames, stored
+                            // on first use) are tried with their sessions in turn
+                            val viaAccount = runCatching {
+                                PrimeAutoAccount.tryAutoAccountStreams(videoId)
+                            }.getOrElse { authError ->
+                                Log.e(TAG(), authError.stackTraceToString())
+                                null
+                            }
+                            if (viaAccount != null) return@getOrElse viaAccount
+
                             fetchError = if (alternativeError == primaryError) {
                                 primaryError
                             } else {

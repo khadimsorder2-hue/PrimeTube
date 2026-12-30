@@ -786,7 +786,7 @@
     <string name="prime_live_status_working">Live</string>
     <string name="prime_live_status_offline">Offline</string>
     <string name="prime_music_title">Music</string>
-    <string name="prime_music_subtitle">YouTube Music</string>
+    <string name="prime_music_subtitle">YouTube Music · Player UI inspired by SimpMusic (GitHub)</string>
     <string name="prime_music_search_hint">Search songs, albums, artists…</string>
     <string name="prime_music_shuffle_play">Shuffle play</string>
     <string name="prime_music_play_all">Play all</string>

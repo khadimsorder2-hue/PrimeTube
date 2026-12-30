@@ -69,6 +69,8 @@
                 android:adjustViewBounds="true"
                 android:scaleType="fitCenter"
                 app:shapeAppearanceOverlay="@style/ShapeAppearance.Material3.Corner.ExtraLarge"
+                app:strokeWidth="2dp"
+                app:strokeColor="#2EFFFFFF"
                 tools:src="@tools:sample/backgrounds/scenic" />
 
             <LinearLayout
@@ -249,6 +251,17 @@
             android:paddingHorizontal="16dp"
             android:paddingVertical="16dp">
 
+            <!-- PrimeTube: the action strip scrolls horizontally on narrow
+                 screens instead of overflowing/cramping the layout -->
+            <HorizontalScrollView
+                android:id="@+id/actionsScroll"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="start|center_vertical"
+                android:scrollbars="none"
+                android:requiresFadingEdge="horizontal"
+                android:fadingEdgeLength="24dp">
+
             <com.google.android.material.button.MaterialButtonGroup
                 style="@style/Widget.Material3.MaterialButtonGroup.Connected"
                 android:layout_width="wrap_content"
@@ -340,6 +353,8 @@
                     app:icon="@drawable/ic_video" />
 
             </com.google.android.material.button.MaterialButtonGroup>
+
+            </HorizontalScrollView>
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/show_more"

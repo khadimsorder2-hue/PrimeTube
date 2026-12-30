@@ -98,7 +98,7 @@ interface MediaServiceRepository {
          * sources, most-reliable first (verified alive as of Dec 2026; the
          * dead ones fail fast and cost only one quick request).
          */
-        private val FALLBACK_PIPED_INSTANCES = listOf(
+        val FALLBACK_PIPED_INSTANCES = listOf(
             "https://api.piped.private.coffee",
             "https://api.piped.projectsegfau.lt",
             "https://pipedapi.adminforge.de",

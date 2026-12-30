@@ -179,3 +179,11 @@ LibreTube is [Free Software](https://en.wikipedia.org/wiki/Free_software): You c
 <a href="#start-of-content">↥ Scroll to top</a>
 </td></table>
 </div>
+
+## Credits
+
+PrimeTube is a fork of [LibreTube](https://github.com/libre-tube/LibreTube).
+
+The PrimeTube Music tab and its dedicated audio player take design inspiration from
+[SimpMusic](https://github.com/SimpMusic/SimpMusic) (and [InnerTune](https://github.com/z-huang/inner-tune)),
+both open-source projects. Thank you to their authors for the excellent player UX.
